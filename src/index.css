@@ -1,0 +1,239 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Rounded Mplus 1c', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Custom Pet & Cozy Room Animations */
+@keyframes pet-breathe {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1) scaleX(1);
+  }
+  50% {
+    transform: translateY(-4px) scaleY(1.02) scaleX(0.985);
+  }
+}
+
+@keyframes pet-radiant-hop {
+  0%, 100% {
+    transform: translateY(0px) rotate(-1deg) scale(1);
+  }
+  40% {
+    transform: translateY(-14px) rotate(1.5deg) scale(1.03);
+  }
+  65% {
+    transform: translateY(-4px) rotate(-0.5deg) scale(1.01);
+  }
+}
+
+@keyframes pet-fatigued-sway {
+  0%, 100% {
+    transform: translateY(4px) rotate(-1.5deg) scaleY(0.97);
+  }
+  50% {
+    transform: translateY(7px) rotate(1.5deg) scaleY(0.95);
+  }
+}
+
+@keyframes pet-bloated-wobble {
+  0%, 100% {
+    transform: translateX(0px) rotate(-2.5deg) scale(1.02, 0.98);
+  }
+  25% {
+    transform: translateX(-4px) rotate(2deg) scale(0.99, 1.01);
+  }
+  75% {
+    transform: translateX(4px) rotate(-2deg) scale(1.03, 0.97);
+  }
+}
+
+@keyframes pet-celebrate {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  20% {
+    transform: translateY(-20px) scale(1.08) rotate(-6deg);
+  }
+  45% {
+    transform: translateY(-4px) scale(0.96) rotate(6deg);
+  }
+  70% {
+    transform: translateY(-18px) scale(1.06) rotate(-4deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes float-up-fade {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.85);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-46px) scale(0.95);
+  }
+}
+
+@keyframes sparkle-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15) rotate(15deg);
+  }
+}
+
+@keyframes chest-glow {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    box-shadow: 0 0 0 0 rgba(245, 183, 73, 0.45);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.05);
+    box-shadow: 0 0 20px 6px rgba(245, 183, 73, 0.55);
+  }
+}
+
+.animate-pet-healthy {
+  animation: pet-breathe 3.4s ease-in-out infinite;
+}
+
+.animate-pet-radiant {
+  animation: pet-radiant-hop 2.1s ease-in-out infinite;
+}
+
+.animate-pet-fatigued {
+  animation: pet-fatigued-sway 4.5s ease-in-out infinite;
+}
+
+.animate-pet-bloated {
+  animation: pet-bloated-wobble 2.2s ease-in-out infinite;
+}
+
+.animate-pet-celebrate {
+  animation: pet-celebrate 0.9s ease-in-out 2;
+}
+
+.animate-float-up {
+  animation: float-up-fade 1.3s ease-out forwards;
+}
+
+.animate-sparkle {
+  animation: sparkle-pulse 2.4s ease-in-out infinite;
+}
+
+.animate-chest-glow {
+  animation: chest-glow 2s ease-in-out infinite;
+}
+
+@keyframes pet-walk-bob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes pet-toy-excited {
+  0%, 100% {
+    transform: translateY(0px) scale(1) rotate(-3deg);
+  }
+  35% {
+    transform: translateY(-16px) scale(1.07) rotate(3deg);
+  }
+  70% {
+    transform: translateY(-6px) scale(1.03) rotate(-2deg);
+  }
+}
+
+@keyframes pet-rub-purr {
+  0%, 100% {
+    transform: scale(1.03, 0.97) rotate(-1.5deg);
+  }
+  50% {
+    transform: scale(0.98, 1.03) rotate(1.5deg);
+  }
+}
+
+@keyframes pet-picked-dangle {
+  0%, 100% {
+    transform: translateY(-12px) rotate(-4deg) scale(1.05);
+  }
+  50% {
+    transform: translateY(-16px) rotate(4deg) scale(1.05);
+  }
+}
+
+@keyframes paw-ripple {
+  0% {
+    opacity: 0.9;
+    transform: translate(-50%, 50%) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 50%) scale(1.7);
+  }
+}
+
+.animate-pet-walk {
+  animation: pet-walk-bob 0.36s ease-in-out infinite;
+}
+
+.animate-pet-toy-excited {
+  animation: pet-toy-excited 0.72s ease-in-out infinite;
+}
+
+.animate-pet-rub {
+  animation: pet-rub-purr 0.48s ease-in-out infinite;
+}
+
+.animate-pet-picked {
+  animation: pet-picked-dangle 0.65s ease-in-out infinite;
+}
+
+.animate-paw-ripple {
+  animation: paw-ripple 0.85s ease-out forwards;
+}
+
+.touch-interactive {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pet-sprite-shadow {
+  filter: drop-shadow(0 12px 14px rgba(107, 81, 61, 0.18));
+}
+
+.item-sprite-shadow {
+  filter: drop-shadow(0 8px 10px rgba(107, 81, 61, 0.14));
+}
+
+/* Soft custom scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(168, 139, 117, 0.35);
+  border-radius: 999px;
+}
