@@ -7,6 +7,7 @@ import {
   Leaf,
   Gift,
   Users,
+  Music,
   Volume2,
   VolumeX,
   AlertCircle,
@@ -15,13 +16,26 @@ import {
   X,
   Footprints,
   Clock,
+  BookOpen,
 } from 'lucide-react';
 import { DECO_CATALOG, PET_CATALOG } from '../data/catalog';
-import { getHourlyDecayRate, getXpRequiredForLevel } from '../engine/petEngine';
+import { getXpRequiredForLevel } from '../engine/petEngine';
 import { usePetBehavior } from '../hooks/usePetBehavior';
+import {
+  clampFloorCoord,
+  FLOOR_MAX_Y,
+  FLOOR_MIN_Y,
+  getFloorDepthScale,
+  getFloorDepthZIndex,
+  isOverlappingItems,
+} from '../lib/roomLayout';
 import { soundManager } from '../lib/soundManager';
 import { useFoodyPetStore } from '../store/useFoodyPetStore';
-import type { OverallPetState, RoomCoordinate } from '../types/models';
+import type {
+  OverallPetState,
+  PlacedRoomItem,
+  RoomCoordinate,
+} from '../types/models';
 
 interface FloatingParticle {
   id: number;
@@ -36,59 +50,56 @@ interface PawRipple {
   y: number;
 }
 
+interface PetRoomCanvasProps {
+  onOpenDiary: () => void;
+  mealCount: number;
+}
+
 const STATE_META: Record<
   OverallPetState,
   {
     label: string;
     badgeClass: string;
-    hint: string;
     animClass: string;
   }
 > = {
   RADIANT: {
-    label: '閃耀完美態',
-    badgeClass: 'bg-[#FFF3D1] text-[#B87A14] border-[#F5D78A]',
-    hint: '三維滿溢！可拖曳玩具逗牠玩、長按搓揉或拖曳佈置房間',
+    label: '閃耀好元氣',
+    badgeClass: 'bg-[#FFF5D4] text-[#9E660B] border-[#E7C67A]',
     animClass: 'animate-pet-radiant',
   },
   HEALTHY: {
-    label: '健康日常態',
-    badgeClass: 'bg-[#E9F7EF] text-[#35805B] border-[#BBE5CE]',
-    hint: '點地板喚寵散步、長按搓揉撒嬌、拖曳玩具可逗牠變興奮！',
+    label: '元氣滿滿',
+    badgeClass: 'bg-[#EAF8EE] text-[#2F7854] border-[#ABD7BC]',
     animClass: 'animate-pet-healthy',
   },
   FATIGUED: {
-    label: '疲倦缺營養',
-    badgeClass: 'bg-[#FBF0E4] text-[#B36630] border-[#F0CFAF]',
-    hint: '沒什麼力氣跑跳了～補充新鮮蔬果或優質蛋白恢復元氣吧！',
+    label: '有點累累的',
+    badgeClass: 'bg-[#FCEEE0] text-[#A85E2B] border-[#E8C19B]',
     animClass: 'animate-pet-fatigued',
   },
   BLOATED: {
-    label: '腸胃油膩需清爽',
-    badgeClass: 'bg-[#FCEAEA] text-[#BA4A4A] border-[#F2BEBE]',
-    hint: '肚肚油膩脹脹的～長按下方相機一鍵喝水，幫身體恢復清爽！',
+    label: '肚肚油膩需清爽',
+    badgeClass: 'bg-[#FDECEC] text-[#B24545] border-[#EAB5B5]',
     animClass: 'animate-pet-bloated',
   },
 };
 
 const STAT_HELP: Record<
   'vitality' | 'muscle' | 'purity',
-  { title: string; food: string; low: string }
+  { title: string; food: string }
 > = {
   vitality: {
-    title: '活力值（蔬果與全穀）',
-    food: '補充來源：蔬菜、水果、五穀雜糧與膳食纖維。',
-    low: '低於 40 會進入「疲倦缺營養」狀態，沒力氣跟玩具玩耍。',
+    title: '活力值',
+    food: '多吃新鮮蔬菜、水果與全穀雜糧就會提升喔！',
   },
   muscle: {
-    title: '肌肉值（優質蛋白質）',
-    food: '補充來源：雞胸肉、魚、雞蛋、豆製品與無糖乳製品。',
-    low: '低於 40 會進入「疲倦缺營養」狀態，需要補充蛋白質！',
+    title: '肌肉值',
+    food: '補充雞胸、魚、雞蛋、豆腐等優質蛋白就會變強壯！',
   },
   purity: {
-    title: '清爽值（控糖減油與喝水）',
-    food: '提升來源：白開水、無糖茶與原型清淡餐點；油炸與高糖會扣分。',
-    low: '低於 40 會進入「腸胃油膩需清爽」狀態，快喝杯水清爽一下！',
+    title: '清爽值',
+    food: '多喝白開水、無糖茶與清淡原型食物可以保持清爽。',
   },
 };
 
@@ -102,7 +113,7 @@ function hapticTap(ms = 14) {
   }
 }
 
-export function PetRoomCanvas() {
+export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
   const userProfile = useFoodyPetStore((s) => s.userProfile);
   const room = useFoodyPetStore((s) => s.room);
   const audioSettings = useFoodyPetStore((s) => s.audioSettings);
@@ -113,7 +124,7 @@ export function PetRoomCanvas() {
   const setLastSpeechText = useFoodyPetStore((s) => s.setLastSpeechText);
   const clearFeedBanner = useFoodyPetStore((s) => s.clearFeedBanner);
   const claimChestReward = useFoodyPetStore((s) => s.claimChestReward);
-  const setDecoPosition = useFoodyPetStore((s) => s.setDecoPosition);
+  const movePlacedItem = useFoodyPetStore((s) => s.movePlacedItem);
   const devAddCoins = useFoodyPetStore((s) => s.devAddCoins);
   const devSetStats = useFoodyPetStore((s) => s.devSetStats);
   const advanceTimeHours = useFoodyPetStore((s) => s.advanceTimeHours);
@@ -126,14 +137,18 @@ export function PetRoomCanvas() {
     'vitality' | 'muscle' | 'purity' | null
   >(null);
 
-  // Drag visual states
-  const [draggingToyPos, setDraggingToyPos] = useState<RoomCoordinate | null>(null);
-  const [draggingFloorPos, setDraggingFloorPos] = useState<RoomCoordinate | null>(
+  // Active item drag state (supports ANY placed item: rug, plant, toy, facility)
+  const [draggingItem, setDraggingItem] = useState<{
+    instanceId: string;
+    itemId: string;
+    x: number;
+    y: number;
+    overlapping: boolean;
+  } | null>(null);
+  const [floorLeadSpot, setFloorLeadSpot] = useState<RoomCoordinate | null>(
     null
   );
-  const [floorLeadSpot, setFloorLeadSpot] = useState<RoomCoordinate | null>(null);
 
-  // Refs for gesture disambiguation
   const petGestureRef = useRef<{
     active: boolean;
     startX: number;
@@ -150,9 +165,10 @@ export function PetRoomCanvas() {
     lastRubParticleAt: 0,
   });
 
-  const toyDragRef = useRef<{
+  const itemDragRef = useRef<{
     active: boolean;
     moved: boolean;
+    item: PlacedRoomItem | null;
     startX: number;
     startY: number;
     lastChimeAt: number;
@@ -160,24 +176,11 @@ export function PetRoomCanvas() {
   }>({
     active: false,
     moved: false,
+    item: null,
     startX: 0,
     startY: 0,
     lastChimeAt: 0,
-    latestPos: { x: 82, y: 12 },
-  });
-
-  const floorDragRef = useRef<{
-    active: boolean;
-    moved: boolean;
-    startX: number;
-    startY: number;
-    latestPos: RoomCoordinate;
-  }>({
-    active: false,
-    moved: false,
-    startX: 0,
-    startY: 0,
-    latestPos: { x: 50, y: 4 },
+    latestPos: { x: 50, y: 12 },
   });
 
   const floorLeadActiveRef = useRef(false);
@@ -189,33 +192,15 @@ export function PetRoomCanvas() {
   const wallDecoId =
     room.equippedDecos.find((d) => d.slot === 'WALL')?.decoId ??
     'wall_sunny_cream';
-  const floorDecoId =
-    room.equippedDecos.find((d) => d.slot === 'FLOOR')?.decoId ??
-    'floor_woven_rug';
-  const toyDecoId = room.equippedDecos.find((d) => d.slot === 'TOY')?.decoId;
-
   const wallDeco = DECO_CATALOG[wallDecoId] ?? DECO_CATALOG.wall_sunny_cream;
-  const floorDeco = DECO_CATALOG[floorDecoId] ?? DECO_CATALOG.floor_woven_rug;
-  const toyDeco = toyDecoId ? DECO_CATALOG[toyDecoId] : undefined;
-
-  const savedFloorPos: RoomCoordinate = room.decoPositions?.FLOOR ?? {
-    x: floorDeco.id === 'floor_monstera_pot' ? 18 : 50,
-    y: floorDeco.id === 'floor_monstera_pot' ? 14 : 4,
-  };
-  const savedToyPos: RoomCoordinate = room.decoPositions?.TOY ?? {
-    x: 82,
-    y: 12,
-  };
-
-  const displayFloorPos = draggingFloorPos ?? savedFloorPos;
-  const displayToyPos = draggingToyPos ?? savedToyPos;
+  const placedItems = room.placedItems ?? [];
 
   const spawnParticle = (text: string, x: number, y: number) => {
     const id = Date.now() + Math.random();
     setParticles((prev) => [...prev.slice(-7), { id, text, x, y }]);
     window.setTimeout(() => {
       setParticles((prev) => prev.filter((p) => p.id !== id));
-    }, 1300);
+    }, 1250);
   };
 
   const spawnRipple = (x: number, y: number) => {
@@ -229,12 +214,14 @@ export function PetRoomCanvas() {
   const behavior = usePetBehavior({
     speciesId: room.activePetSpecies,
     overallState,
-    hasToy: Boolean(toyDeco),
-    toyPosition: displayToyPos,
+    placedItems,
     onAutonomousSpeech: (text) => setLastSpeechText(text),
-    onAutonomousToyPlay: () => {
-      soundManager.playSfx('toyPlay');
-      spawnParticle(toyDeco?.toyEmoji ?? '✨', displayToyPos.x, displayToyPos.y + 18);
+    onAutonomousItemInteract: (item, excited) => {
+      const meta = DECO_CATALOG[item.itemId];
+      if (excited) {
+        soundManager.playSfx('toyPlay');
+      }
+      spawnParticle(meta?.interaction?.emoji ?? '✨', item.x, item.y + 16);
     },
   });
 
@@ -246,12 +233,11 @@ export function PetRoomCanvas() {
     if (!activeFeedBanner.isJunk) {
       behavior.triggerCelebrate();
     }
-    const t = window.setTimeout(() => clearFeedBanner(), 5200);
+    const t = window.setTimeout(() => clearFeedBanner(), 4800);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFeedBanner?.id]);
 
-  // Convert client pointer event to percentage coordinates inside room canvas
   const clientToRoomPct = (clientX: number, clientY: number): RoomCoordinate => {
     const el = roomRef.current;
     if (!el) return { x: 50, y: 12 };
@@ -261,28 +247,28 @@ export function PetRoomCanvas() {
       ((rect.bottom - clientY) / Math.max(1, rect.height)) * 100;
     return {
       x: Math.max(10, Math.min(90, xPct)),
-      y: Math.max(4, Math.min(48, yFromBottomPct)),
+      y: Math.max(3, Math.min(46, yFromBottomPct)),
     };
   };
 
-  // --- FLOOR INTERACTION: Tap to call pet / Hold & Drag to lead pet ---
+  // --- FLOOR INTERACTION: Tap to call / Hold & Drag to lead ---
   const handleFloorPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     soundManager.unlockAndStartBgm();
     const pt = clientToRoomPct(e.clientX, e.clientY);
-    const clampedY = Math.max(7, Math.min(23, pt.y));
+    const clamped = clampFloorCoord(pt.x, pt.y);
     floorLeadActiveRef.current = true;
-    setFloorLeadSpot({ x: pt.x, y: clampedY });
-    spawnRipple(pt.x, clampedY);
+    setFloorLeadSpot(clamped);
+    spawnRipple(clamped.x, clamped.y);
     soundManager.playSfx('tap');
-    behavior.callPetTo(pt.x, clampedY);
+    behavior.callPetTo(clamped.x, clamped.y);
   };
 
   const handleFloorPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!floorLeadActiveRef.current) return;
     const pt = clientToRoomPct(e.clientX, e.clientY);
-    const clampedY = Math.max(7, Math.min(23, pt.y));
-    setFloorLeadSpot({ x: pt.x, y: clampedY });
-    behavior.callPetTo(pt.x, clampedY);
+    const clamped = clampFloorCoord(pt.x, pt.y);
+    setFloorLeadSpot(clamped);
+    behavior.callPetTo(clamped.x, clamped.y);
   };
 
   const handleFloorPointerEnd = () => {
@@ -290,7 +276,7 @@ export function PetRoomCanvas() {
     setFloorLeadSpot(null);
   };
 
-  // --- PET INTERACTION: Tap pat (combo) / Long-press rub / Drag to pick up ---
+  // --- PET INTERACTION: Tap pat / Long-press rub / Drag pick up ---
   const clearPetLongPress = () => {
     if (petGestureRef.current.longPressTimer !== null) {
       window.clearTimeout(petGestureRef.current.longPressTimer);
@@ -304,7 +290,7 @@ export function PetRoomCanvas() {
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // ignore in synthetic test environments
+      // ignore
     }
 
     clearPetLongPress();
@@ -319,11 +305,11 @@ export function PetRoomCanvas() {
           hapticTap(16);
           soundManager.playSfx('petPat');
           behavior.startRubbing();
-          spawnParticle('💛', behavior.pos.x, behavior.pos.y + 24);
+          spawnParticle('💛', behavior.pos.x, behavior.pos.y + 22);
           setLastSpeechText(
             overallState === 'FATIGUED' || overallState === 'BLOATED'
-              ? '被你輕輕摸摸好安心…補充營養跟喝水後我就會馬上恢復元氣喔💛'
-              : '呼嚕呼嚕～好喜歡被你長按搓揉喔，超級療癒♪'
+              ? '被你輕輕摸摸好安心…補充營養跟喝水就會好起來喔💛'
+              : '呼嚕呼嚕～好喜歡被你摸摸頭，暖呼呼的♪'
           );
         }
       }, 380),
@@ -339,24 +325,21 @@ export function PetRoomCanvas() {
     const dist = Math.hypot(dx, dy);
 
     if (petGestureRef.current.mode === 'TAP' && dist > 28) {
-      // Transition into Pick Up & Drag Pet
       clearPetLongPress();
       petGestureRef.current.mode = 'PICKED';
       hapticTap(18);
       soundManager.playSfx('tap');
       behavior.pickUpPet();
-      setLastSpeechText('哇咿！被抱起來了～要帶我去房間哪裡呀？');
+      setLastSpeechText('哇咿！被抱起來囉～要帶我去哪裡呢？');
     }
 
     if (petGestureRef.current.mode === 'PICKED') {
       const pt = clientToRoomPct(e.clientX, e.clientY);
       behavior.movePickedPet(pt.x, pt.y);
     } else if (petGestureRef.current.mode === 'RUB') {
-      // Continuous rubbing spawns hearts/notes gently; dragging far away lifts the pet
       if (dist > 64) {
         petGestureRef.current.mode = 'PICKED';
         behavior.pickUpPet();
-        setLastSpeechText('被輕輕抱起來換位置囉～');
         return;
       }
       const now = Date.now();
@@ -365,7 +348,7 @@ export function PetRoomCanvas() {
         spawnParticle(
           Math.random() > 0.4 ? '💛' : '♪',
           behavior.pos.x + (Math.random() * 14 - 7),
-          behavior.pos.y + 24
+          behavior.pos.y + 22
         );
       }
     }
@@ -380,43 +363,47 @@ export function PetRoomCanvas() {
 
     if (mode === 'PICKED') {
       const pt = clientToRoomPct(e.clientX, e.clientY);
-      behavior.dropPetAt(pt.x, pt.y);
+      const landed = clampFloorCoord(pt.x, pt.y);
+      behavior.dropPetAt(landed.x, landed.y);
       soundManager.playSfx('petPat');
-      spawnParticle('✨', pt.x, Math.min(23, Math.max(7, pt.y)) + 16);
-      setLastSpeechText('安全落地！這個角落的陽光好舒服～');
+      spawnParticle('✨', landed.x, landed.y + 16);
+      setLastSpeechText('安全落地！這邊的陽光好舒服～');
     } else if (mode === 'RUB') {
       behavior.stopRubbing();
     } else {
-      // Short Tap Pat + Combo
       const combo = behavior.patPet();
       soundManager.playSfx('petPat');
-      spawnParticle(combo >= 3 ? '💖✨' : '💛', behavior.pos.x, behavior.pos.y + 22);
+      spawnParticle(
+        combo >= 3 ? '💖✨' : '💛',
+        behavior.pos.x,
+        behavior.pos.y + 20
+      );
 
       if (combo >= 3 && (overallState === 'RADIANT' || overallState === 'HEALTHY')) {
-        setLastSpeechText('連摸三下超撒嬌！好喜歡你一直陪著我💖');
+        setLastSpeechText('好開心喔～一直黏在你身邊最幸福了💖');
         return;
       }
 
       const linesByState: Record<OverallPetState, string[]> = {
         RADIANT: [
-          '狀態超棒！感覺今天都能發光呢✨',
+          '今天元氣滿滿，感覺全身都在發亮✨',
           activePet.feedCelebrationText,
-          '謝謝你把我們都照顧得這麼好！',
+          '謝謝你每天好好照顧我！',
         ],
         HEALTHY: [
-          '被摸摸好舒服～試著長按搓揉我或拖曳玩具陪我玩吧♪',
-          '下一餐想吃什麼好料呢？記得拍給我看喔！',
-          `我是${activePet.nameZh}，最喜歡跟你一起吃飯啦！`,
+          '呼嚕呼嚕♪ 今天想一起吃什麼好料呢？',
+          '有新玩具的話，晃給我看我會追過去喔！',
+          `我是${activePet.nameZh}，最喜歡待在這間小屋了！`,
         ],
         FATIGUED: [
           vitality < 40
-            ? '嗚嗚…好想吃點脆脆的青菜或水果補充活力喔🥬'
-            : '軟趴趴沒力氣…來點雞蛋、豆腐或雞胸肉補蛋白質吧💪',
-          '打個大哈欠…吃頓營養的就會馬上元氣滿滿！',
+            ? '好想吃點脆脆的青菜或水果補充活力喔🥬'
+            : '軟趴趴沒力氣…來點雞蛋或雞胸肉補蛋白吧💪',
+          '打了個大哈欠…吃點營養的就會恢復元氣！',
         ],
         BLOATED: [
-          '肚肚油膩脹脹的…長按下方相機陪我喝杯水恢復清爽吧💧',
-          '沒關係，誠實記錄超棒！下一餐吃清淡點就會清爽舒服囉～',
+          '肚肚脹脹的…一起喝杯白開水清爽一下吧💧',
+          '誠實記錄超棒的！下一餐吃清淡點就會舒服囉～',
         ],
       };
       const pool = linesByState[overallState];
@@ -424,28 +411,11 @@ export function PetRoomCanvas() {
     }
   };
 
-  // --- TOY INTERACTION: Tap to tease OR Drag around room to tease & reposition ---
-  const triggerToyTeaseFeedback = (result: 'excited' | 'declined') => {
-    if (result === 'excited') {
-      soundManager.playSfx('toyPlay');
-      spawnParticle(toyDeco?.toyEmoji ?? '✨', displayToyPos.x, displayToyPos.y + 18);
-      setLastSpeechText(activePet.toyExcitedText);
-    } else {
-      soundManager.playSfx('feedBloated');
-      spawnParticle(
-        overallState === 'BLOATED' ? '💧' : '💤',
-        behavior.pos.x,
-        behavior.pos.y + 22
-      );
-      setLastSpeechText(
-        overallState === 'BLOATED'
-          ? activePet.toyDeclineBloatedText
-          : activePet.toyDeclineFatiguedText
-      );
-    }
-  };
-
-  const handleToyPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  // --- MULTI-ITEM INTERACTION & DRAG (Rugs, Plants, Toys, Facilities) ---
+  const handleItemPointerDown = (
+    item: PlacedRoomItem,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
     e.stopPropagation();
     soundManager.unlockAndStartBgm();
     try {
@@ -453,137 +423,129 @@ export function PetRoomCanvas() {
     } catch {
       // ignore
     }
-    toyDragRef.current = {
+    itemDragRef.current = {
       active: true,
       moved: false,
+      item,
       startX: e.clientX,
       startY: e.clientY,
       lastChimeAt: 0,
-      latestPos: savedToyPos,
+      latestPos: { x: item.x, y: item.y },
     };
   };
 
-  const handleToyPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!toyDragRef.current.active) return;
+  const handleItemPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = itemDragRef.current;
+    if (!drag.active || !drag.item) return;
     e.stopPropagation();
+
     const dist = Math.hypot(
-      e.clientX - toyDragRef.current.startX,
-      e.clientY - toyDragRef.current.startY
+      e.clientX - drag.startX,
+      e.clientY - drag.startY
     );
     if (dist > 8) {
-      if (!toyDragRef.current.moved) {
-        hapticTap(12);
-      }
-      toyDragRef.current.moved = true;
+      if (!drag.moved) hapticTap(12);
+      drag.moved = true;
     }
-    if (!toyDragRef.current.moved) return;
+    if (!drag.moved) return;
 
     const pt = clientToRoomPct(e.clientX, e.clientY);
-    const clamped: RoomCoordinate = {
-      x: Math.max(12, Math.min(88, pt.x)),
-      y: Math.max(5, Math.min(34, pt.y)),
-    };
-    toyDragRef.current.latestPos = clamped;
-    setDraggingToyPos(clamped);
+    const meta = DECO_CATALOG[drag.item.itemId];
+    const maxY = meta?.interaction?.kind === 'TOY' ? 32 : FLOOR_MAX_Y;
+    const x = Math.max(14, Math.min(86, pt.x));
+    const y = Math.max(FLOOR_MIN_Y, Math.min(maxY, pt.y));
+    drag.latestPos = { x, y };
 
-    const status = behavior.onToyDragMove(clamped.x, clamped.y);
-    const now = Date.now();
-    if (now - toyDragRef.current.lastChimeAt > 950) {
-      toyDragRef.current.lastChimeAt = now;
-      if (status === 'excited') {
+    const overlapping = isOverlappingItems(
+      drag.item.itemId,
+      x,
+      Math.min(FLOOR_MAX_Y, y),
+      placedItems,
+      drag.item.instanceId
+    );
+    setDraggingItem({
+      instanceId: drag.item.instanceId,
+      itemId: drag.item.itemId,
+      x,
+      y,
+      overlapping,
+    });
+
+    if (meta?.interaction?.kind === 'TOY') {
+      const teaseRes = behavior.onItemDragTease(drag.item, x, y);
+      const now = Date.now();
+      if (now - drag.lastChimeAt > 950) {
+        drag.lastChimeAt = now;
+        if (teaseRes === 'excited') {
+          soundManager.playSfx('toyPlay');
+          spawnParticle(
+            meta.interaction.emoji,
+            behavior.pos.x,
+            behavior.pos.y + 20
+          );
+          setLastSpeechText(meta.interaction.actionText);
+        } else if (teaseRes === 'declined') {
+          setLastSpeechText(
+            overallState === 'BLOATED'
+              ? activePet.toyDeclineBloatedText
+              : activePet.toyDeclineFatiguedText
+          );
+        }
+      }
+    }
+  };
+
+  const handleItemPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = itemDragRef.current;
+    if (!drag.active || !drag.item) return;
+    e.stopPropagation();
+
+    const item = drag.item;
+    const moved = drag.moved;
+    const finalPos = drag.latestPos;
+    drag.active = false;
+    drag.item = null;
+    setDraggingItem(null);
+
+    const meta = DECO_CATALOG[item.itemId];
+
+    if (moved) {
+      movePlacedItem(item.instanceId, finalPos.x, finalPos.y);
+      behavior.finishItemDragTease();
+      hapticTap(10);
+      soundManager.playSfx('tap');
+    } else if (meta?.interaction) {
+      // Tap on Toy or Facility -> pet walks over and interacts!
+      const res = behavior.interactWithItem(item);
+      if (res === 'excited') {
         soundManager.playSfx('toyPlay');
-        spawnParticle('✨', behavior.pos.x, behavior.pos.y + 22);
-        setLastSpeechText(activePet.toyExcitedText);
-      } else if (status === 'declined') {
+        spawnParticle(meta.interaction.emoji, item.x, item.y + 16);
+        setLastSpeechText(meta.interaction.actionText);
+      } else if (res === 'gentle') {
+        soundManager.playSfx('petPat');
+        spawnParticle(meta.interaction.emoji, item.x, item.y + 16);
+        setLastSpeechText(
+          meta.interaction.gentleUnhealthyText ?? meta.interaction.actionText
+        );
+      } else {
+        soundManager.playSfx('feedBloated');
+        spawnParticle(
+          overallState === 'BLOATED' ? '💧' : '💤',
+          behavior.pos.x,
+          behavior.pos.y + 20
+        );
         setLastSpeechText(
           overallState === 'BLOATED'
             ? activePet.toyDeclineBloatedText
             : activePet.toyDeclineFatiguedText
         );
       }
-    }
-  };
-
-  const handleToyPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!toyDragRef.current.active) return;
-    e.stopPropagation();
-    const moved = toyDragRef.current.moved;
-    const finalPos = toyDragRef.current.latestPos;
-    toyDragRef.current.active = false;
-
-    if (moved) {
-      const landedY = Math.min(24, Math.max(5, finalPos.y));
-      setDecoPosition('TOY', finalPos.x, landedY);
-      setDraggingToyPos(null);
-      behavior.finishToyDrag();
-      hapticTap(10);
     } else {
-      // Tap on toy -> walk over and tease!
-      const res = behavior.teaseWithToy(savedToyPos);
-      triggerToyTeaseFeedback(res);
-    }
-  };
-
-  // --- FLOOR DECO DRAG TO REPOSITION ---
-  const handleFloorDecoPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    soundManager.unlockAndStartBgm();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-    floorDragRef.current = {
-      active: true,
-      moved: false,
-      startX: e.clientX,
-      startY: e.clientY,
-      latestPos: savedFloorPos,
-    };
-  };
-
-  const handleFloorDecoPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!floorDragRef.current.active) return;
-    e.stopPropagation();
-    const dist = Math.hypot(
-      e.clientX - floorDragRef.current.startX,
-      e.clientY - floorDragRef.current.startY
-    );
-    if (dist > 10) {
-      if (!floorDragRef.current.moved) {
-        hapticTap(12);
-      }
-      floorDragRef.current.moved = true;
-    }
-    if (!floorDragRef.current.moved) return;
-
-    const pt = clientToRoomPct(e.clientX, e.clientY);
-    const clamped: RoomCoordinate = {
-      x: Math.max(15, Math.min(85, pt.x)),
-      y: Math.max(2, Math.min(22, pt.y)),
-    };
-    floorDragRef.current.latestPos = clamped;
-    setDraggingFloorPos(clamped);
-  };
-
-  const handleFloorDecoPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!floorDragRef.current.active) return;
-    e.stopPropagation();
-    const moved = floorDragRef.current.moved;
-    const finalPos = floorDragRef.current.latestPos;
-    floorDragRef.current.active = false;
-    setDraggingFloorPos(null);
-
-    if (moved) {
-      setDecoPosition('FLOOR', finalPos.x, finalPos.y);
-      soundManager.playSfx('tap');
-      setLastSpeechText(`把「${floorDeco.nameZh}」移到新位置了，佈置得真溫馨！`);
-    } else {
-      // Short click on rug still calls pet there
+      // Tap on rug or plant calls pet near it
       const pt = clientToRoomPct(e.clientX, e.clientY);
-      const clampedY = Math.max(7, Math.min(23, pt.y));
-      spawnRipple(pt.x, clampedY);
-      behavior.callPetTo(pt.x, clampedY);
+      const clamped = clampFloorCoord(pt.x, pt.y);
+      spawnRipple(clamped.x, clamped.y);
+      behavior.callPetTo(clamped.x, clamped.y);
     }
   };
 
@@ -592,23 +554,12 @@ export function PetRoomCanvas() {
     const claimed = claimChestReward();
     if (claimed > 0) {
       soundManager.playSfx('chestClaim');
-      spawnParticle(`+${claimed} 食光幣`, 26, 52);
+      spawnParticle(`+${claimed} 🪙`, 24, 52);
     }
   };
 
-  const toggleSound = () => {
-    soundManager.unlockAndStartBgm();
-    const nextMuted = audioSettings.bgmEnabled || audioSettings.sfxEnabled;
-    setAudioSettings({
-      bgmEnabled: !nextMuted,
-      sfxEnabled: !nextMuted,
-    });
-  };
-
-  const isSoundOn = audioSettings.bgmEnabled || audioSettings.sfxEnabled;
   const memberCount = Object.keys(room.members).length;
 
-  // Dynamic pet motion CSS class
   const petMotionClass =
     behavior.activity === 'PICKED_UP'
       ? 'animate-pet-picked'
@@ -622,60 +573,137 @@ export function PetRoomCanvas() {
       ? 'animate-pet-celebrate'
       : stateInfo.animClass;
 
-  // Subtle depth perspective scale based on y position (higher = slightly further back)
-  const depthScale = Math.max(0.86, Math.min(1.06, 1.08 - behavior.pos.y * 0.008));
+  // Accurate floor-plane 2.5D scale + per-pose body size normalization
+  const floorDepthScale = getFloorDepthScale(behavior.pos.y);
+  const totalPetScale = floorDepthScale * behavior.poseScaleFix;
+  const petZIndex =
+    behavior.activity === 'PICKED_UP'
+      ? 70
+      : getFloorDepthZIndex(behavior.pos.y, 'STANDING');
+
   const shouldFlipLeft =
     behavior.facing === 'left' &&
     (behavior.activity === 'WALKING' || behavior.activity === 'TOY_EXCITED');
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#FDF8F2]">
-      {/* Top HUD Card */}
-      <div className="relative z-20 px-3.5 pt-3 pb-2">
-        <div className="rounded-3xl border border-white/80 bg-white/85 p-3 shadow-sm backdrop-blur-md">
-          {/* Top row: Pet name, level, coins, debug, sound */}
+    <div className="storybook-paper relative flex h-full w-full flex-col overflow-hidden">
+      {/* Top Storybook HUD */}
+      <div className="relative z-20 px-3 pt-2.5 pb-2">
+        <div className="storybook-card rounded-[1.5rem] p-2.5">
+          {/* Row 1: Pet Lv + Coins + Separate BGM / SFX + Diary + Debug */}
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex min-w-0 items-center gap-2">
               <div
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-xs font-extrabold text-white shadow-xs"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-white text-[11px] font-black text-white shadow-xs"
                 style={{ backgroundColor: activePet.accentColor }}
               >
                 Lv.{userProfile.level}
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate text-sm font-extrabold text-[#4A3B32]">
+                <div className="flex items-center gap-1">
+                  <span className="truncate text-sm font-black text-[#4E392C]">
                     {room.petName}
                   </span>
                   {room.mode === 'COOP' && (
                     <span className="inline-flex items-center gap-0.5 rounded-full bg-[#EAF4FB] px-1.5 py-0.5 text-[10px] font-bold text-[#3C7DA6]">
                       <Users className="h-2.5 w-2.5" />
-                      {memberCount}人
+                      {memberCount}
                     </span>
                   )}
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5">
-                  <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[#EFE5DA]">
+                  <div className="h-1.5 w-12 overflow-hidden rounded-full bg-[#EFE3D5]">
                     <div
                       className="h-full rounded-full bg-[#E58A54] transition-all duration-500"
                       style={{ width: `${xpPct}%` }}
                     />
                   </div>
-                  <span className="text-[10px] font-semibold text-[#8E7A6B]">
-                    XP {userProfile.xp}/{xpNeeded}
+                  <span className="text-[10px] font-bold text-[#947E6E]">
+                    {userProfile.xp}/{xpNeeded}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <div
                 data-testid="coin-balance"
-                className="inline-flex items-center gap-1 rounded-full border border-[#F5D89B] bg-[#FFF8E4] px-2.5 py-1 text-xs font-extrabold text-[#B87A14]"
+                className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-[#E8C984] bg-[#FFF7DF] px-2 py-1 text-xs font-black text-[#A36A0F]"
               >
                 <span>🪙</span>
                 <span>{userProfile.coins}</span>
               </div>
+
+              {/* Dedicated Diary Button in Top HUD (zero bottom overlap!) */}
+              <button
+                type="button"
+                data-testid="open-diary-btn"
+                onClick={() => {
+                  soundManager.playSfx('tap');
+                  onOpenDiary();
+                }}
+                aria-label="飲食日記"
+                title="飲食日記"
+                className="storybook-pill relative flex h-8 w-8 items-center justify-center rounded-full text-[#7C5F4C] transition hover:bg-[#FAF1E6]"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                {mealCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E58A54] px-1 text-[9px] font-black text-white">
+                    {mealCount > 9 ? '9+' : mealCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Separate BGM Toggle */}
+              <button
+                type="button"
+                data-testid="toggle-bgm-btn"
+                onClick={() => {
+                  soundManager.unlockAndStartBgm();
+                  setAudioSettings({ bgmEnabled: !audioSettings.bgmEnabled });
+                }}
+                aria-label={audioSettings.bgmEnabled ? '關閉背景音樂' : '開啟背景音樂'}
+                title={audioSettings.bgmEnabled ? '音樂：開' : '音樂：關'}
+                className={`storybook-pill relative flex h-8 w-8 items-center justify-center rounded-full transition ${
+                  audioSettings.bgmEnabled
+                    ? 'text-[#C86E38]'
+                    : 'bg-[#F5EDE4] text-[#BDA999]'
+                }`}
+              >
+                <Music className="h-3.5 w-3.5" />
+                {!audioSettings.bgmEnabled && (
+                  <span className="pointer-events-none absolute h-[1.5px] w-4.5 rotate-45 rounded-full bg-[#B59E8C]" />
+                )}
+              </button>
+
+              {/* Separate SFX Toggle */}
+              <button
+                type="button"
+                data-testid="toggle-sfx-btn"
+                onClick={() => {
+                  soundManager.unlockAndStartBgm();
+                  const next = !audioSettings.sfxEnabled;
+                  setAudioSettings({ sfxEnabled: next });
+                  if (next) {
+                    window.setTimeout(() => soundManager.playSfx('tap'), 20);
+                  }
+                }}
+                aria-label={audioSettings.sfxEnabled ? '關閉音效' : '開啟音效'}
+                title={audioSettings.sfxEnabled ? '音效：開' : '音效：關'}
+                className={`storybook-pill flex h-8 w-8 items-center justify-center rounded-full transition ${
+                  audioSettings.sfxEnabled
+                    ? 'text-[#4B8E71]'
+                    : 'bg-[#F5EDE4] text-[#BDA999]'
+                }`}
+              >
+                {audioSettings.sfxEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              {/* Subtle Quick Debug Wrench */}
               <button
                 type="button"
                 data-testid="toggle-quick-debug"
@@ -683,39 +711,27 @@ export function PetRoomCanvas() {
                   soundManager.playSfx('tap');
                   setDebugOpen((v) => !v);
                 }}
-                aria-label="開啟 Debug 測試抽屜"
-                title="Debug 測試面板"
-                className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                aria-label="測試工具"
+                title="測試工具"
+                className={`storybook-pill flex h-8 w-8 items-center justify-center rounded-full transition ${
                   debugOpen
                     ? 'border-[#E58A54] bg-[#FFF2E6] text-[#C86E38]'
-                    : 'border-[#EFE2D3] bg-white text-[#8E7A6B] hover:bg-[#FAF3EB]'
+                    : 'text-[#9B8574]'
                 }`}
               >
                 <Wrench className="h-3.5 w-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={toggleSound}
-                aria-label="切換音效與音樂"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#EFE2D3] bg-white text-[#7A6B60] transition hover:bg-[#FAF3EB]"
-              >
-                {isSoundOn ? (
-                  <Volume2 className="h-4 w-4" />
-                ) : (
-                  <VolumeX className="h-4 w-4 text-[#B6A598]" />
-                )}
-              </button>
             </div>
           </div>
 
-          {/* 3-Dimensional Health Bars (Long-press any bar for details) */}
-          <div className="mt-2.5 grid grid-cols-3 gap-2">
+          {/* Row 2: 3-Dimensional Health Bars (Long-press any bar for friendly tip) */}
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
             <StatBar
               testId="stat-bar-vitality"
               label="活力"
               value={vitality}
               icon={<Leaf className="h-3 w-3 text-[#4C9A63]" />}
-              barColor={vitality < 40 ? 'bg-[#E39A4B]' : 'bg-[#6CC283]'}
+              barColor={vitality < 40 ? 'bg-[#E39A4B]' : 'bg-[#74C489]'}
               lowWarning={vitality < 40 ? '缺蔬果' : undefined}
               onLongPressStart={() => setStatTooltip('vitality')}
               onLongPressEnd={() => setStatTooltip(null)}
@@ -725,7 +741,7 @@ export function PetRoomCanvas() {
               label="肌肉"
               value={muscle}
               icon={<Dumbbell className="h-3 w-3 text-[#D67846]" />}
-              barColor={muscle < 40 ? 'bg-[#E39A4B]' : 'bg-[#EE9B67]'}
+              barColor={muscle < 40 ? 'bg-[#E39A4B]' : 'bg-[#F09E6B]'}
               lowWarning={muscle < 40 ? '缺蛋白' : undefined}
               onLongPressStart={() => setStatTooltip('muscle')}
               onLongPressEnd={() => setStatTooltip(null)}
@@ -735,48 +751,41 @@ export function PetRoomCanvas() {
               label="清爽"
               value={purity}
               icon={<Droplets className="h-3 w-3 text-[#4A92BD]" />}
-              barColor={purity < 40 ? 'bg-[#DF6A6A]' : 'bg-[#6CB8E3]'}
+              barColor={purity < 40 ? 'bg-[#DF6A6A]' : 'bg-[#73BBE3]'}
               lowWarning={purity < 40 ? '需清爽' : undefined}
               onLongPressStart={() => setStatTooltip('purity')}
               onLongPressEnd={() => setStatTooltip(null)}
             />
           </div>
 
-          {/* Long-press Stat Info Tooltip */}
           {statTooltip && (
             <div
               data-testid="stat-tooltip"
-              className="mt-2 rounded-2xl border border-[#EFE2D3] bg-[#FFFDF9] p-2.5 text-[11px] leading-relaxed text-[#5A493E] shadow-sm"
+              className="mt-2 rounded-2xl border-[1.5px] border-[#E3D0BC] bg-[#FFFBF2] px-3 py-2 text-xs text-[#5A4537]"
             >
-              <div className="flex items-center justify-between font-extrabold text-[#4A3B32]">
-                <span>{STAT_HELP[statTooltip].title}</span>
-                <span className="text-[10px] text-[#8E7A6B]">
-                  目前衰減 -{getHourlyDecayRate(userProfile.frequencyTier)}/hr
-                </span>
-              </div>
-              <p className="mt-0.5 text-[#7A6B60]">
-                {STAT_HELP[statTooltip].food}
-              </p>
-              <p className="text-[#B36630]">{STAT_HELP[statTooltip].low}</p>
+              <span className="font-black text-[#4A3528]">
+                {STAT_HELP[statTooltip].title}：
+              </span>
+              <span>{STAT_HELP[statTooltip].food}</span>
             </div>
           )}
         </div>
       </div>
 
-      {/* Main Cozy Room Scene */}
+      {/* Main Cozy Watercolor Room Scene (Clean open floor, ZERO overlapping bottom text!) */}
       <div
         ref={roomRef}
-        className="relative mx-3.5 mb-2 flex-1 overflow-hidden rounded-[2rem] border-2 border-white/90 shadow-inner"
+        className="relative mx-3 mb-2 flex-1 overflow-hidden rounded-[1.8rem] border-2 border-[#E3D0BC] shadow-[inset_0_2px_10px_rgba(95,70,48,0.08)]"
       >
-        {/* Room Wallpaper */}
+        {/* Unified Straight-On Perspective Room Backdrop */}
         <img
           src={wallDeco.image}
           alt={wallDeco.nameZh}
           draggable={false}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover select-none"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom select-none"
         />
 
-        {/* Interactive Walkable Floor Layer (Tap to call / Hold & Drag to lead) */}
+        {/* Interactive Walkable Floor Plane (matches bottom 35% wooden floor) */}
         <div
           data-testid="room-floor-zone"
           onPointerDown={handleFloorPointerDown}
@@ -784,26 +793,23 @@ export function PetRoomCanvas() {
           onPointerUp={handleFloorPointerEnd}
           onPointerCancel={handleFloorPointerEnd}
           onContextMenu={(e) => e.preventDefault()}
-          className="touch-interactive absolute inset-x-0 bottom-0 z-[2] h-[42%] cursor-pointer"
+          className="touch-interactive absolute inset-x-0 bottom-0 z-[2] h-[36%] cursor-pointer"
         />
 
-        {/* Soft bottom vignette for contrast */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-28 bg-gradient-to-t from-[#3B2A1E]/15 to-transparent" />
-
-        {/* Status Pill & Speech Bubble at top of canvas */}
-        <div className="pointer-events-none relative z-10 flex flex-col items-center px-3 pt-3">
+        {/* Status Pill & Picture-Book Speech Bubble */}
+        <div className="pointer-events-none relative z-10 flex flex-col items-center px-4 pt-3">
           <div
             data-testid="pet-state-badge"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold shadow-xs backdrop-blur-sm ${stateInfo.badgeClass}`}
+            className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-3 py-0.5 text-[11px] font-black shadow-2xs ${stateInfo.badgeClass}`}
           >
-            {overallState === 'RADIANT' && <Sparkles className="h-3.5 w-3.5" />}
-            {overallState === 'HEALTHY' && <Heart className="h-3.5 w-3.5" />}
-            {overallState === 'FATIGUED' && <BatteryLow className="h-3.5 w-3.5" />}
-            {overallState === 'BLOATED' && <AlertCircle className="h-3.5 w-3.5" />}
+            {overallState === 'RADIANT' && <Sparkles className="h-3 w-3" />}
+            {overallState === 'HEALTHY' && <Heart className="h-3 w-3" />}
+            {overallState === 'FATIGUED' && <BatteryLow className="h-3 w-3" />}
+            {overallState === 'BLOATED' && <AlertCircle className="h-3 w-3" />}
             <span>{stateInfo.label}</span>
           </div>
 
-          <div className="relative mt-2 max-w-[92%] rounded-2xl border border-white/90 bg-white/92 px-3.5 py-2 text-center text-xs font-semibold leading-relaxed text-[#4A3B32] shadow-sm backdrop-blur-sm">
+          <div className="storybook-bubble mt-2 max-w-[90%] rounded-2xl px-4 py-2 text-center text-xs font-bold leading-relaxed text-[#523E30]">
             {lastSpeechText}
           </div>
         </div>
@@ -812,12 +818,12 @@ export function PetRoomCanvas() {
         {debugOpen && (
           <div
             data-testid="quick-debug-drawer"
-            className="absolute inset-x-2.5 top-2 z-40 rounded-3xl border border-[#E5D4C2] bg-white/96 p-3 shadow-xl backdrop-blur-md"
+            className="storybook-card absolute inset-x-2.5 top-2 z-[80] rounded-3xl p-3"
           >
             <div className="mb-2 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#4A3B32]">
+              <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#4E392C]">
                 <Wrench className="h-3.5 w-3.5 text-[#E58A54]" />
-                Debug 快捷測試面板
+                Debug 快捷工具
               </span>
               <button
                 type="button"
@@ -828,88 +834,75 @@ export function PetRoomCanvas() {
               </button>
             </div>
 
-            {/* Quick Coins */}
-            <div className="mb-2">
-              <div className="mb-1 text-[10px] font-bold text-[#8E7A6B]">
-                加食光幣（購買商店壁紙／地板／玩具實測）
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {[100, 500, 1000].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    data-testid={`quick-debug-coins-${amt}`}
-                    onClick={() => {
-                      soundManager.playSfx('coin');
-                      devAddCoins(amt);
-                      spawnParticle(`+${amt} 🪙`, 50, 40);
-                    }}
-                    className="rounded-xl border border-[#F5D89B] bg-[#FFF8E4] py-1.5 text-[11px] font-extrabold text-[#B87A14] active:scale-95"
-                  >
-                    🪙 +{amt}
-                  </button>
-                ))}
-              </div>
+            <div className="mb-2 grid grid-cols-3 gap-1.5">
+              {[100, 500, 1000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  data-testid={`quick-debug-coins-${amt}`}
+                  onClick={() => {
+                    soundManager.playSfx('coin');
+                    devAddCoins(amt);
+                    spawnParticle(`+${amt} 🪙`, 50, 38);
+                  }}
+                  className="storybook-btn rounded-xl border border-[#E7C67A] bg-[#FFF7DF] py-1.5 text-[11px] font-black text-[#A36A0F]"
+                >
+                  🪙 +{amt}
+                </button>
+              ))}
             </div>
 
-            {/* Quick 4 States */}
-            <div className="mb-2">
-              <div className="mb-1 text-[10px] font-bold text-[#8E7A6B]">
-                即時切換 4 種健康狀態
-              </div>
-              <div className="grid grid-cols-4 gap-1">
-                <button
-                  type="button"
-                  data-testid="quick-state-radiant"
-                  onClick={() => devSetStats({ vitality: 88, muscle: 85, purity: 90 })}
-                  className="rounded-xl bg-[#FFF3D1] py-1.5 text-[10px] font-extrabold text-[#A3690C]"
-                >
-                  ✨ 閃耀
-                </button>
-                <button
-                  type="button"
-                  data-testid="quick-state-healthy"
-                  onClick={() => devSetStats({ vitality: 65, muscle: 65, purity: 65 })}
-                  className="rounded-xl bg-[#E9F7EF] py-1.5 text-[10px] font-extrabold text-[#35805B]"
-                >
-                  💚 健康
-                </button>
-                <button
-                  type="button"
-                  data-testid="quick-state-fatigued"
-                  onClick={() => devSetStats({ vitality: 30, muscle: 65, purity: 70 })}
-                  className="rounded-xl bg-[#FBF0E4] py-1.5 text-[10px] font-extrabold text-[#B36630]"
-                >
-                  🍂 疲倦
-                </button>
-                <button
-                  type="button"
-                  data-testid="quick-state-bloated"
-                  onClick={() => devSetStats({ vitality: 70, muscle: 70, purity: 28 })}
-                  className="rounded-xl bg-[#FCEAEA] py-1.5 text-[10px] font-extrabold text-[#BA4A4A]"
-                >
-                  😵 油膩
-                </button>
-              </div>
+            <div className="mb-2 grid grid-cols-4 gap-1">
+              <button
+                type="button"
+                data-testid="quick-state-radiant"
+                onClick={() => devSetStats({ vitality: 88, muscle: 85, purity: 90 })}
+                className="rounded-xl bg-[#FFF3D1] py-1.5 text-[10px] font-black text-[#9E660B]"
+              >
+                ✨ 閃耀
+              </button>
+              <button
+                type="button"
+                data-testid="quick-state-healthy"
+                onClick={() => devSetStats({ vitality: 65, muscle: 65, purity: 65 })}
+                className="rounded-xl bg-[#E9F7EF] py-1.5 text-[10px] font-black text-[#2F7854]"
+              >
+                💚 健康
+              </button>
+              <button
+                type="button"
+                data-testid="quick-state-fatigued"
+                onClick={() => devSetStats({ vitality: 30, muscle: 65, purity: 70 })}
+                className="rounded-xl bg-[#FCEEE0] py-1.5 text-[10px] font-black text-[#A85E2B]"
+              >
+                🍂 疲倦
+              </button>
+              <button
+                type="button"
+                data-testid="quick-state-bloated"
+                onClick={() => devSetStats({ vitality: 70, muscle: 70, purity: 28 })}
+                className="rounded-xl bg-[#FDECEC] py-1.5 text-[10px] font-black text-[#B24545]"
+              >
+                😵 油膩
+              </button>
             </div>
 
-            {/* Quick Motion & Time Skip */}
             <div className="grid grid-cols-4 gap-1">
               <button
                 type="button"
                 data-testid="quick-walk-btn"
                 onClick={() => behavior.triggerWalkNow()}
-                className="inline-flex items-center justify-center gap-0.5 rounded-xl bg-[#F3ECE4] py-1.5 text-[10px] font-extrabold text-[#5A493E]"
+                className="inline-flex items-center justify-center gap-0.5 rounded-xl bg-[#F3ECE4] py-1.5 text-[10px] font-black text-[#5A493E]"
               >
                 <Footprints className="h-3 w-3" />
-                走動
+                散步
               </button>
               {[6, 24, 48].map((h) => (
                 <button
                   key={h}
                   type="button"
                   onClick={() => advanceTimeHours(h)}
-                  className="inline-flex items-center justify-center gap-0.5 rounded-xl bg-[#F3ECE4] py-1.5 text-[10px] font-extrabold text-[#5A493E]"
+                  className="inline-flex items-center justify-center gap-0.5 rounded-xl bg-[#F3ECE4] py-1.5 text-[10px] font-black text-[#5A493E]"
                 >
                   <Clock className="h-2.5 w-2.5" />+{h}h
                 </button>
@@ -918,24 +911,24 @@ export function PetRoomCanvas() {
           </div>
         )}
 
-        {/* Feed Celebration Floating Banner */}
+        {/* Feed Celebration Storybook Card */}
         {activeFeedBanner && (
-          <div className="absolute inset-x-3 top-28 z-30 rounded-2xl border border-[#F3D8A8] bg-white/95 p-3 shadow-lg backdrop-blur-md">
-            <div className="flex items-center justify-between text-xs font-extrabold text-[#4A3B32]">
+          <div className="storybook-card absolute inset-x-3 top-26 z-[75] rounded-2xl p-3">
+            <div className="flex items-center justify-between text-xs font-black text-[#4E392C]">
               <span>
                 {activeFeedBanner.isJunk
-                  ? '誠實記錄完成！'
+                  ? '記錄完成！'
                   : `✨ ${activePet.feedCelebrationText}`}
               </span>
               {activeFeedBanner.coinsGained > 0 && (
-                <span className="rounded-full bg-[#FFF4D1] px-2 py-0.5 text-[#B87A14]">
-                  +{activeFeedBanner.coinsGained} 🪙 / +{activeFeedBanner.xpGained} XP
+                <span className="rounded-full bg-[#FFF5D4] px-2 py-0.5 text-[#9E660B]">
+                  +{activeFeedBanner.coinsGained} 🪙
                 </span>
               )}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
               {activeFeedBanner.deltaVitality !== 0 && (
-                <span className="rounded-full bg-[#E9F7EF] px-2 py-0.5 text-[#35805B]">
+                <span className="rounded-full bg-[#EAF8EE] px-2 py-0.5 text-[#2F7854]">
                   活力 +{activeFeedBanner.deltaVitality}
                 </span>
               )}
@@ -948,36 +941,31 @@ export function PetRoomCanvas() {
                 className={`rounded-full px-2 py-0.5 ${
                   activeFeedBanner.deltaPurity >= 0
                     ? 'bg-[#EAF5FB] text-[#3B82AD]'
-                    : 'bg-[#FCEAEA] text-[#BA4A4A]'
+                    : 'bg-[#FDECEC] text-[#B24545]'
                 }`}
               >
                 清爽 {activeFeedBanner.deltaPurity >= 0 ? '+' : ''}
                 {activeFeedBanner.deltaPurity}
               </span>
-              {activeFeedBanner.buffLabel && (
-                <span className="rounded-full bg-[#FFF3D1] px-2 py-0.5 text-[#A76C12]">
-                  {activeFeedBanner.buffLabel}
-                </span>
-              )}
               {activeFeedBanner.leveledUp && (
                 <span className="rounded-full bg-[#F3E8FF] px-2 py-0.5 text-[#7C3AED]">
-                  🎉 帳號升級 Lv.{userProfile.level}！
+                  🎉 升級 Lv.{userProfile.level}！
                 </span>
               )}
             </div>
           </div>
         )}
 
-        {/* Passive Reward Chest (when pendingChestCoins > 0) */}
+        {/* Passive Reward Treasure Chest */}
         {room.pendingChestCoins > 0 && (
           <button
             type="button"
             data-testid="claim-chest-btn"
             onClick={handleClaimChest}
-            className="animate-chest-glow absolute top-32 left-3 z-20 flex items-center gap-1.5 rounded-2xl border-2 border-[#F5D37B] bg-[#FFF8E0] px-3 py-2 text-xs font-extrabold text-[#A3690C] shadow-md transition active:scale-95"
+            className="animate-chest-glow storybook-btn absolute top-28 left-3 z-[65] flex items-center gap-1.5 rounded-2xl border-2 border-[#E6BE68] bg-[#FFF8E0] px-3 py-1.5 text-xs font-black text-[#9E660B]"
           >
             <Gift className="h-4 w-4 text-[#D98A16]" />
-            <span>領取 +{room.pendingChestCoins} 🪙</span>
+            <span>+{room.pendingChestCoins} 🪙</span>
           </button>
         )}
 
@@ -986,102 +974,114 @@ export function PetRoomCanvas() {
           <div
             key={r.id}
             style={{ left: `${r.x}%`, bottom: `${r.y}%` }}
-            className="animate-paw-ripple pointer-events-none absolute z-[8] flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#E58A54]/70 bg-[#FFF3E6]/60 text-sm"
+            className="animate-paw-ripple pointer-events-none absolute z-[8] flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#E58A54]/70 bg-[#FFF3E6]/70 text-xs"
           >
             🐾
           </div>
         ))}
 
-        {/* Hold & Drag Finger Lead Star Indicator */}
+        {/* Hold & Drag Finger Lead Star */}
         {floorLeadSpot && (
           <div
             style={{ left: `${floorLeadSpot.x}%`, bottom: `${floorLeadSpot.y}%` }}
-            className="pointer-events-none absolute z-[12] -translate-x-1/2 translate-y-1/2 rounded-full bg-[#FFF3C4]/90 px-2 py-1 text-base shadow-md ring-2 ring-[#F5C563]"
+            className="pointer-events-none absolute z-[60] -translate-x-1/2 translate-y-1/2 rounded-full bg-[#FFF5D4]/95 px-2 py-0.5 text-sm shadow-sm ring-2 ring-[#E8C26A]"
           >
             ⭐
           </div>
         )}
 
-        {/* Draggable Floor Deco (Rug / Plant) */}
-        {floorDeco && (
-          <div
-            data-testid="draggable-floor-deco"
-            onPointerDown={handleFloorDecoPointerDown}
-            onPointerMove={handleFloorDecoPointerMove}
-            onPointerUp={handleFloorDecoPointerUp}
-            onPointerCancel={handleFloorDecoPointerUp}
-            onContextMenu={(e) => e.preventDefault()}
-            style={{
-              left: `${displayFloorPos.x}%`,
-              bottom: `${displayFloorPos.y}%`,
-            }}
-            title={`拖曳自由擺放「${floorDeco.nameZh}」`}
-            className={`touch-interactive absolute -translate-x-1/2 cursor-grab active:cursor-grabbing ${
-              floorDeco.id === 'floor_monstera_pot' ? 'z-[11]' : 'z-[5]'
-            } ${draggingFloorPos ? 'scale-105 opacity-90' : 'transition-all duration-200'}`}
-          >
-            <img
-              src={floorDeco.image}
-              alt={floorDeco.nameZh}
-              draggable={false}
-              className={`pointer-events-none object-contain item-sprite-shadow select-none ${
-                floorDeco.id === 'floor_monstera_pot'
-                  ? 'h-24 w-24'
-                  : 'h-26 w-52 opacity-95'
-              }`}
-            />
-          </div>
-        )}
+        {/* ALL Placed Room Items (Multi-item, 2.5D Depth Scale + Dynamic Z-Index + Anti-Overlap!) */}
+        {placedItems.map((placed) => {
+          const meta = DECO_CATALOG[placed.itemId];
+          if (!meta || meta.layer === 'WALL') return null;
 
-        {/* Draggable Interactive Toy */}
-        {toyDeco && (
-          <button
-            type="button"
-            data-testid="room-toy-btn"
-            onPointerDown={handleToyPointerDown}
-            onPointerMove={handleToyPointerMove}
-            onPointerUp={handleToyPointerUp}
-            onPointerCancel={handleToyPointerUp}
-            onContextMenu={(e) => e.preventDefault()}
-            style={{
-              left: `${displayToyPos.x}%`,
-              bottom: `${displayToyPos.y}%`,
-            }}
-            title={`點擊或拖曳晃動「${toyDeco.nameZh}」逗寵物玩`}
-            className={`touch-interactive absolute z-20 flex -translate-x-1/2 cursor-grab flex-col items-center active:cursor-grabbing ${
-              draggingToyPos
-                ? 'z-30 scale-110'
-                : behavior.activity === 'TOY_EXCITED'
-                ? 'animate-bounce'
-                : 'hover:scale-105'
-            }`}
-          >
-            <img
-              src={toyDeco.image}
-              alt={toyDeco.nameZh}
-              draggable={false}
-              className="pointer-events-none h-20 w-20 object-contain item-sprite-shadow select-none"
-            />
-            <span className="mt-0.5 rounded-full bg-white/88 px-2 py-0.5 text-[9px] font-extrabold text-[#7A6B60] shadow-xs">
-              {draggingToyPos ? '逗弄中✨' : '拖曳/點我逗寵'}
-            </span>
-          </button>
-        )}
+          const isBeingDragged = draggingItem?.instanceId === placed.instanceId;
+          const x = isBeingDragged ? draggingItem.x : placed.x;
+          const y = isBeingDragged ? draggingItem.y : placed.y;
+
+          const itemDepthScale = getFloorDepthScale(y);
+          const itemZ = isBeingDragged
+            ? 72
+            : getFloorDepthZIndex(y, meta.layer);
+
+          const isInteracting =
+            behavior.activeInteractInstanceId === placed.instanceId;
+          const activeAnimClass =
+            isInteracting && meta.interaction
+              ? meta.interaction.itemAnimClass
+              : '';
+
+          return (
+            <div
+              key={placed.instanceId}
+              data-testid={`placed-item-${placed.itemId}`}
+              onPointerDown={(e) => handleItemPointerDown(placed, e)}
+              onPointerMove={handleItemPointerMove}
+              onPointerUp={handleItemPointerUp}
+              onPointerCancel={handleItemPointerUp}
+              onContextMenu={(e) => e.preventDefault()}
+              style={{
+                left: `${x}%`,
+                bottom: `${y}%`,
+                zIndex: itemZ,
+                transform: `translateX(-50%) scale(${
+                  isBeingDragged ? itemDepthScale * 1.08 : itemDepthScale
+                })`,
+                transformOrigin: 'bottom center',
+              }}
+              title={meta.nameZh}
+              className={`touch-interactive absolute cursor-grab active:cursor-grabbing ${
+                isBeingDragged ? '' : 'transition-[left,bottom,transform] duration-200'
+              }`}
+            >
+              {/* Subtle overlap feedback ring while dragging */}
+              {isBeingDragged && (
+                <div
+                  className={`pointer-events-none absolute -inset-2 rounded-full border-2 border-dashed ${
+                    draggingItem.overlapping
+                      ? 'border-[#DF6A6A] bg-[#DF6A6A]/15'
+                      : 'border-[#6BC184] bg-[#6BC184]/12'
+                  }`}
+                />
+              )}
+
+              <div className={activeAnimClass}>
+                <img
+                  src={meta.image}
+                  alt={meta.nameZh}
+                  draggable={false}
+                  style={{
+                    height: `${meta.baseHeightPx}px`,
+                    width:
+                      meta.layer === 'RUG'
+                        ? `${Math.round(meta.baseHeightPx * 2.05)}px`
+                        : `${meta.baseHeightPx}px`,
+                  }}
+                  className="pointer-events-none object-contain item-sprite-shadow select-none"
+                />
+              </div>
+            </div>
+          );
+        })}
 
         {/* Radiant Ambient Sparkles */}
         {overallState === 'RADIANT' && (
           <div
-            style={{ left: `${behavior.pos.x}%`, bottom: `${behavior.pos.y + 18}%` }}
-            className="pointer-events-none absolute z-10 flex -translate-x-1/2 gap-24"
+            style={{
+              left: `${behavior.pos.x}%`,
+              bottom: `${behavior.pos.y + 18}%`,
+              zIndex: petZIndex + 1,
+            }}
+            className="pointer-events-none absolute flex -translate-x-1/2 gap-24"
           >
-            <span className="animate-sparkle text-lg">✨</span>
-            <span className="animate-sparkle text-base [animation-delay:0.8s]">
+            <span className="animate-sparkle text-base">✨</span>
+            <span className="animate-sparkle text-sm [animation-delay:0.8s]">
               ⭐
             </span>
           </div>
         )}
 
-        {/* Active Pet Character (Autonomous Position + Walk/Idle/Toy/Rub/PickUp) */}
+        {/* Active Pet Character (Bottom-anchored 2.5D Depth + Pose Size Compensation) */}
         <button
           type="button"
           data-testid="pet-interact-btn"
@@ -1090,30 +1090,30 @@ export function PetRoomCanvas() {
           onPointerUp={handlePetPointerUp}
           onPointerCancel={handlePetPointerUp}
           onContextMenu={(e) => e.preventDefault()}
-          aria-label={`與${room.petName}互動（點按撫摸、長按搓揉、拖曳抱起）`}
+          aria-label={`與${room.petName}互動`}
           style={{
             left: `${behavior.pos.x}%`,
             bottom: `${behavior.pos.y}%`,
-            transform: `translateX(-50%) scale(${depthScale})`,
+            zIndex: petZIndex,
+            transform: `translateX(-50%) scale(${totalPetScale})`,
+            transformOrigin: 'bottom center',
           }}
-          className={`touch-interactive absolute z-15 cursor-grab focus:outline-none active:cursor-grabbing ${
-            behavior.activity === 'PICKED_UP' ? 'z-30' : ''
-          }`}
+          className="touch-interactive absolute cursor-grab focus:outline-none active:cursor-grabbing"
         >
-          {/* Soft Ground Shadow under pet */}
+          {/* Ground Shadow under feet */}
           <div
-            className={`pointer-events-none mx-auto -mb-3 h-3 rounded-full bg-[#4A321F]/20 blur-[2px] transition-all ${
-              behavior.activity === 'PICKED_UP' ? 'w-14 opacity-50' : 'w-24'
+            className={`pointer-events-none absolute bottom-1 left-1/2 h-3 -translate-x-1/2 rounded-full bg-[#4A321F]/22 blur-[2px] transition-all ${
+              behavior.activity === 'PICKED_UP' ? 'w-12 opacity-40' : 'w-22'
             }`}
           />
 
-          {/* Rubbing Aura Glow */}
+          {/* Rubbing Warm Aura */}
           {behavior.activity === 'RUBBING' && (
-            <div className="pointer-events-none absolute inset-2 rounded-full bg-[#FFE29A]/45 blur-md" />
+            <div className="pointer-events-none absolute inset-3 rounded-full bg-[#FFE29A]/45 blur-md" />
           )}
 
           <div
-            className={`relative flex items-center justify-center ${petMotionClass}`}
+            className={`relative flex items-end justify-center ${petMotionClass}`}
           >
             <img
               data-testid="active-pet-sprite"
@@ -1124,7 +1124,7 @@ export function PetRoomCanvas() {
               style={{
                 transform: shouldFlipLeft ? 'scaleX(-1)' : undefined,
               }}
-              className="pointer-events-none h-40 w-40 object-contain pet-sprite-shadow select-none"
+              className="pointer-events-none h-36 w-36 object-contain object-bottom pet-sprite-shadow select-none"
             />
           </div>
         </button>
@@ -1133,19 +1133,12 @@ export function PetRoomCanvas() {
         {particles.map((p) => (
           <div
             key={p.id}
-            style={{ left: `${p.x}%`, bottom: `${p.y}%` }}
-            className="animate-float-up pointer-events-none absolute z-30 -translate-x-1/2 text-base font-extrabold text-[#D17842] drop-shadow-xs"
+            style={{ left: `${p.x}%`, bottom: `${p.y}%`, zIndex: 75 }}
+            className="animate-float-up pointer-events-none absolute -translate-x-1/2 text-base font-black text-[#D17842]"
           >
             {p.text}
           </div>
         ))}
-
-        {/* Subtle bottom state guidance strip */}
-        <div className="pointer-events-none absolute inset-x-3 bottom-1.5 z-20 flex justify-center">
-          <div className="rounded-full bg-white/82 px-3 py-0.5 text-[10px] font-semibold text-[#7A6B60] backdrop-blur-xs">
-            {stateInfo.hint}
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -1196,31 +1189,30 @@ function StatBar({
       onPointerLeave={handleUp}
       onPointerCancel={handleUp}
       onContextMenu={(e) => e.preventDefault()}
-      title="長按查看指標說明"
-      className="touch-interactive cursor-help rounded-2xl bg-[#FAF5EE] px-2.5 py-1.5"
+      className="touch-interactive cursor-help rounded-xl border border-[#ECE0D1] bg-[#FBF6EE] px-2 py-1"
     >
       <div className="flex items-center justify-between text-[11px] font-bold">
-        <span className="inline-flex items-center gap-1 text-[#5A493E]">
+        <span className="inline-flex items-center gap-0.5 text-[#5A4537]">
           {icon}
           {label}
         </span>
         <span
           className={
-            lowWarning ? 'font-extrabold text-[#C25353]' : 'text-[#6D5B4E]'
+            lowWarning ? 'font-black text-[#C25353]' : 'text-[#735D4D]'
           }
         >
           {Math.round(value)}
         </span>
       </div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#EAE0D5]">
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#EAE0D3]">
         <div
           className={`h-full rounded-full transition-all duration-500 ${barColor}`}
           style={{ width: `${pct}%` }}
         />
       </div>
       {lowWarning && (
-        <div className="mt-0.5 text-[9px] font-extrabold text-[#C25353]">
-          ⚠ {lowWarning}
+        <div className="mt-0.5 text-[9px] font-black text-[#C25353]">
+          {lowWarning}
         </div>
       )}
     </div>

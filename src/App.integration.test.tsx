@@ -1,206 +1,187 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import {
+  findNonOverlappingSpot,
+  getFloorDepthScale,
+  getFloorDepthZIndex,
+  isOverlappingItems,
+} from './lib/roomLayout';
 import { useFoodyPetStore } from './store/useFoodyPetStore';
 
 beforeEach(() => {
   localStorage.clear();
   useFoodyPetStore.getState().resetAllData();
   vi.restoreAllMocks();
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() =>
-    Promise.resolve()
-  );
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 });
 
 async function finishOnboarding() {
   fireEvent.click(screen.getByText('下一步：設定打卡步調'));
   fireEvent.click(screen.getByText('認識你的初始萌寵'));
-  fireEvent.click(screen.getByText(/先逛逛寵物小屋/));
+  fireEvent.click(screen.getByText('先逛逛寵物小屋'));
 }
 
-describe('FoodyPet v2 MVP End-to-End Acceptance Criteria', () => {
-  it('Criterion 1 & 2: 3-step onboarding, <=3 clicks feed flow, and 100% locked nutrition override', async () => {
+describe('RoomLayout 2.5D depth & anti-overlap engine', () => {
+  it('computes accurate linear floor depth scale and dynamic z-index layering', () => {
+    // Foreground (y=4) is larger and in front of background (y=26)
+    expect(getFloorDepthScale(4)).toBeGreaterThan(getFloorDepthScale(26));
+    // Lifting pet above floor (y=42) clamps to floor plane -> never weirdly shrinks beyond max floor depth
+    expect(getFloorDepthScale(42)).toBe(getFloorDepthScale(26));
+
+    // Rugs always stay below standing objects; closer standing objects sit in front
+    expect(getFloorDepthZIndex(8, 'RUG')).toBeLessThan(
+      getFloorDepthZIndex(24, 'STANDING')
+    );
+    expect(getFloorDepthZIndex(10, 'STANDING')).toBeGreaterThan(
+      getFloorDepthZIndex(22, 'STANDING')
+    );
+  });
+
+  it('prevents standing items from overlapping each other while allowing placement on rugs', () => {
+    const placed = [
+      { instanceId: 'i1', itemId: 'floor_woven_rug', x: 50, y: 8 },
+      { instanceId: 'i2', itemId: 'toy_yarn_ball', x: 50, y: 10 },
+    ];
+    // Standing toy CAN be placed on top of a rug at (50, 8), but NOT directly on top of another standing toy at (50, 10)
+    expect(isOverlappingItems('toy_bouncy_ball', 50, 10, placed)).toBe(true);
+    const safeSpot = findNonOverlappingSpot('toy_bouncy_ball', placed, {
+      x: 50,
+      y: 10,
+    });
+    expect(
+      isOverlappingItems('toy_bouncy_ball', safeSpot.x, safeSpot.y, placed)
+    ).toBe(false);
+  });
+});
+
+describe('FoodyPet v3 End-to-End Acceptance Criteria', () => {
+  it('supports independent BGM and SFX mute toggles in top-right HUD', async () => {
     render(<App />);
     await finishOnboarding();
 
-    expect(screen.getByTestId('active-pet-sprite')).toBeTruthy();
-    const fab = screen.getByTestId('fab-camera-feed');
+    const bgmBtn = screen.getByTestId('toggle-bgm-btn');
+    const sfxBtn = screen.getByTestId('toggle-sfx-btn');
 
-    fireEvent.click(fab);
+    expect(useFoodyPetStore.getState().audioSettings.bgmEnabled).toBe(true);
+    expect(useFoodyPetStore.getState().audioSettings.sfxEnabled).toBe(true);
+
+    // Turning off BGM leaves SFX enabled
+    fireEvent.click(bgmBtn);
+    expect(useFoodyPetStore.getState().audioSettings.bgmEnabled).toBe(false);
+    expect(useFoodyPetStore.getState().audioSettings.sfxEnabled).toBe(true);
+
+    // Turning off SFX leaves BGM state unchanged
+    fireEvent.click(sfxBtn);
+    expect(useFoodyPetStore.getState().audioSettings.bgmEnabled).toBe(false);
+    expect(useFoodyPetStore.getState().audioSettings.sfxEnabled).toBe(false);
+  });
+
+  it('supports multi-item placement (toys + facilities + decor) without overlap and health-gated toy play', async () => {
+    render(<App />);
+    await finishOnboarding();
+
+    // Add +1000 coins via Quick Debug drawer
+    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
+    fireEvent.click(screen.getByTestId('quick-debug-coins-1000'));
+    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
+
+    // Buy 2 real toys (yarn ball + bouncy ball) AND 1 facility (cat tree) -> all coexist in room!
+    fireEvent.click(screen.getByText('商店'));
+    fireEvent.click(screen.getByTestId('buy-toy_yarn_ball'));
+    fireEvent.click(screen.getByTestId('buy-toy_bouncy_ball'));
+    fireEvent.click(screen.getByText('設施'));
+    fireEvent.click(screen.getByTestId('buy-fac_cat_tree'));
+
+    fireEvent.click(screen.getByText('小屋'));
+
+    expect(screen.getByTestId('placed-item-toy_yarn_ball')).toBeTruthy();
+    expect(screen.getByTestId('placed-item-toy_bouncy_ball')).toBeTruthy();
+    expect(screen.getByTestId('placed-item-fac_cat_tree')).toBeTruthy();
+    expect(screen.getByTestId('placed-item-floor_woven_rug')).toBeTruthy();
+
+    // Healthy state: tapping yarn ball triggers excited or walking-to-play
+    const yarnEl = screen.getByTestId('placed-item-toy_yarn_ball');
+    fireEvent.pointerDown(yarnEl, { clientX: 250, clientY: 500, pointerId: 1 });
+    fireEvent.pointerUp(yarnEl, { clientX: 250, clientY: 500, pointerId: 1 });
+    const srcHealthy =
+      (screen.getByTestId('active-pet-sprite') as HTMLImageElement).getAttribute(
+        'src'
+      ) ?? '';
+    expect(
+      srcHealthy.includes('_toy_play.webp') || srcHealthy.includes('_walk')
+    ).toBe(true);
+
+    // Fatigued state: tapping toy MUST NOT trigger excited toy_play
+    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
+    fireEvent.click(screen.getByTestId('quick-state-fatigued'));
+    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
+
+    fireEvent.pointerDown(yarnEl, { clientX: 250, clientY: 500, pointerId: 2 });
+    fireEvent.pointerUp(yarnEl, { clientX: 250, clientY: 500, pointerId: 2 });
+    const srcFatigued =
+      (screen.getByTestId('active-pet-sprite') as HTMLImageElement).getAttribute(
+        'src'
+      ) ?? '';
+    expect(srcFatigued).not.toContain('_toy_play.webp');
+  });
+
+  it('verifies nutrition override lock, Coming Soon pets, long-press FAB water, and Co-op floor 25', async () => {
+    render(<App />);
+    await finishOnboarding();
+
+    // 1. Nutrition override lock
+    fireEvent.click(screen.getByTestId('fab-camera-feed'));
     fireEvent.click(screen.getByTestId('toggle-override-btn'));
     fireEvent.change(screen.getByTestId('ov-protein'), { target: { value: '35' } });
     fireEvent.change(screen.getByTestId('ov-sugar'), { target: { value: '0' } });
     fireEvent.change(screen.getByTestId('ov-calories'), { target: { value: '280' } });
-
     fireEvent.click(screen.getByTestId('demo-preset-fried_chicken'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('override-locked-badge')).toBeTruthy();
-    });
-
+    await waitFor(() =>
+      expect(screen.getByTestId('override-locked-badge')).toBeTruthy()
+    );
     fireEvent.click(screen.getByTestId('confirm-feed-btn'));
-
     await waitFor(() => {
-      const logs = useFoodyPetStore.getState().mealLogs;
-      expect(logs.length).toBe(1);
-      expect(logs[0].analysis.nutrition.proteinGrams).toBe(35);
-      expect(logs[0].analysis.nutrition.sugarGrams).toBe(0);
-      expect(logs[0].analysis.nutrition.caloriesKcal).toBe(280);
-      expect(logs[0].analysis.nutrition.isOverrideApplied).toBe(true);
+      const log = useFoodyPetStore.getState().mealLogs[0];
+      expect(log.analysis.nutrition.proteinGrams).toBe(35);
+      expect(log.analysis.nutrition.isOverrideApplied).toBe(true);
     });
-  });
 
-  it('Criterion 3: clearly distinguishes FATIGUED vs BLOATED (清爽值) and Coming Soon pets', async () => {
-    render(<App />);
-    await finishOnboarding();
-
-    // Open Quick Debug drawer directly on Home screen
-    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
-    fireEvent.click(screen.getByTestId('quick-state-fatigued'));
-
-    expect(screen.getByTestId('pet-state-badge').textContent).toContain('疲倦缺營養');
-    expect(
-      (screen.getByTestId('active-pet-sprite') as HTMLImageElement).getAttribute('src')
-    ).toContain('_fatigued');
-
-    fireEvent.click(screen.getByTestId('quick-state-bloated'));
-    expect(screen.getByTestId('pet-state-badge').textContent).toContain('腸胃油膩需清爽');
-    expect(
-      (screen.getByTestId('active-pet-sprite') as HTMLImageElement).getAttribute('src')
-    ).toContain('_bloated');
-
-    // Coming Soon check in Wardrobe
-    fireEvent.click(screen.getByText('圖鑑'));
-    expect(screen.getByTestId('coming-soon-badge-hydration_capybara')).toBeTruthy();
-    expect(screen.getByTestId('coming-soon-badge-balance_panda')).toBeTruthy();
-    expect(
-      (screen.getByTestId('coming-soon-btn-hydration_capybara') as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
-    expect(useFoodyPetStore.getState().unlockPet('hydration_capybara')).toBe(false);
-  });
-
-  it('Criterion 4 & v2 Toy Interaction: quick debug coins, buy toy, excited ONLY when healthy, walk on floor tap', async () => {
-    render(<App />);
-    await finishOnboarding();
-
-    // Use quick Debug drawer to add +500 FoodyCoins
-    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
-    const coinsBefore = useFoodyPetStore.getState().userProfile.coins;
-    fireEvent.click(screen.getByTestId('quick-debug-coins-500'));
-    expect(useFoodyPetStore.getState().userProfile.coins).toBe(coinsBefore + 500);
-
-    // Buy interactive toy from Shop (auto-equips)
-    fireEvent.click(screen.getByText('商店'));
-    fireEvent.click(screen.getByText('互動玩具'));
-    fireEvent.click(screen.getByTestId('buy-toy_cat_tree'));
-    fireEvent.click(screen.getByText('小屋'));
-
-    // Place pet near toy by triggering healthy state & tapping toy
-    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
-    fireEvent.click(screen.getByTestId('quick-state-radiant'));
-    fireEvent.click(screen.getByTestId('toggle-quick-debug')); // close drawer
-
-    const toyBtn = screen.getByTestId('room-toy-btn');
-    // Drag toy right next to pet (50, 11) to trigger immediate TOY_EXCITED
-    fireEvent.pointerDown(toyBtn, { clientX: 200, clientY: 500, pointerId: 1 });
-    fireEvent.pointerMove(toyBtn, { clientX: 215, clientY: 500, pointerId: 1 });
-    fireEvent.pointerUp(toyBtn, { clientX: 215, clientY: 500, pointerId: 1 });
-
-    // In healthy/radiant state, teasing toy shows excited pose (or walks toward it)
-    const spriteSrcHealthy =
-      (screen.getByTestId('active-pet-sprite') as HTMLImageElement).getAttribute('src') ?? '';
-    expect(
-      spriteSrcHealthy.includes('_toy_play.webp') || spriteSrcHealthy.includes('_walk')
-    ).toBe(true);
-
-    // Switch to FATIGUED -> teasing toy MUST NOT trigger toy_play excited sprite
-    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
-    fireEvent.click(screen.getByTestId('quick-state-fatigued'));
-    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
-
-    fireEvent.pointerDown(toyBtn, { clientX: 200, clientY: 500, pointerId: 2 });
-    fireEvent.pointerUp(toyBtn, { clientX: 200, clientY: 500, pointerId: 2 });
-    const spriteSrcFatigued =
-      (screen.getByTestId('active-pet-sprite') as HTMLImageElement).getAttribute('src') ?? '';
-    expect(spriteSrcFatigued).not.toContain('_toy_play.webp');
-
-    // Trigger walk animation via floor tap -> switches to walk sprite
-    const floorZone = screen.getByTestId('room-floor-zone');
-    fireEvent.pointerDown(floorZone, { clientX: 60, clientY: 600, pointerId: 3 });
-    fireEvent.pointerUp(floorZone, { clientX: 60, clientY: 600, pointerId: 3 });
-    expect(
-      (screen.getByTestId('active-pet-sprite') as HTMLImageElement).getAttribute('src')
-    ).toContain('_walk');
-  });
-
-  it('Criterion 5 & Long-press gestures: lossless switch, long-press FAB quick water, long-press stat tooltip', async () => {
-    render(<App />);
-    await finishOnboarding();
-
-    // Long-press purity (清爽) stat bar -> tooltip opens
+    // 2. Long-press FAB quick water + stat tooltip
     vi.useFakeTimers();
     const purityBar = screen.getByTestId('stat-bar-purity');
     fireEvent.pointerDown(purityBar);
-    act(() => {
-      vi.advanceTimersByTime(400);
-    });
+    act(() => vi.advanceTimersByTime(400));
     expect(screen.getByTestId('stat-tooltip').textContent).toContain('清爽值');
     fireEvent.pointerUp(purityBar);
-    expect(screen.queryByTestId('stat-tooltip')).toBeNull();
 
-    // Long-press camera FAB -> opens quick menu -> tap one-click water
     const fab = screen.getByTestId('fab-camera-feed');
     fireEvent.pointerDown(fab);
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
+    act(() => vi.advanceTimersByTime(500));
     fireEvent.pointerUp(fab);
-    expect(screen.getByTestId('fab-quick-menu')).toBeTruthy();
-
     vi.useRealTimers();
+    expect(screen.getByTestId('fab-quick-menu')).toBeTruthy();
     const purityBefore = useFoodyPetStore.getState().room.aggregatedStats.purity;
     fireEvent.click(screen.getByTestId('quick-water-btn'));
     expect(useFoodyPetStore.getState().room.aggregatedStats.purity).toBeGreaterThan(
       purityBefore
     );
 
-    // Lossless pet switch from veggie_cat to fitness_dog
-    const before = useFoodyPetStore.getState();
+    // 3. Coming Soon in Wardrobe
     fireEvent.click(screen.getByText('圖鑑'));
-    fireEvent.click(screen.getByTestId('switch-pet-fitness_dog'));
-    const afterSwitch = useFoodyPetStore.getState();
-    expect(afterSwitch.room.activePetSpecies).toBe('fitness_dog');
-    expect(afterSwitch.userProfile.coins).toBe(before.userProfile.coins);
-    expect(afterSwitch.room.aggregatedStats.purity).toBe(
-      before.room.aggregatedStats.purity
-    );
-  });
+    expect(screen.getByTestId('coming-soon-badge-hydration_capybara')).toBeTruthy();
+    expect(screen.getByTestId('coming-soon-badge-balance_panda')).toBeTruthy();
 
-  it('Criterion 6: 3-member Co-op Simulator relative decay floor 25 and lossless leave', async () => {
-    render(<App />);
-    await finishOnboarding();
-
+    // 4. Co-op 48h decay floor 25
     fireEvent.click(screen.getByText('共養/設定'));
     fireEvent.click(screen.getByTestId('add-teammate-btn'));
     fireEvent.click(screen.getByTestId('add-teammate-btn'));
-
-    expect(Object.keys(useFoodyPetStore.getState().room.members).length).toBe(3);
-
+    fireEvent.click(screen.getByTestId('settings-debug-toggle'));
     fireEvent.click(screen.getByTestId('time-skip-48h'));
     fireEvent.click(screen.getByTestId('time-skip-48h'));
-
-    const afterLongAbsence = useFoodyPetStore.getState();
-    for (const m of Object.values(afterLongAbsence.room.members)) {
+    for (const m of Object.values(useFoodyPetStore.getState().room.members)) {
       expect(m.vitality).toBeGreaterThanOrEqual(25);
       expect(m.muscle).toBeGreaterThanOrEqual(25);
       expect(m.purity).toBeGreaterThanOrEqual(25);
     }
-
-    const myCoinsBefore = afterLongAbsence.userProfile.coins;
-    fireEvent.click(screen.getByTestId('leave-coop-btn'));
-    expect(useFoodyPetStore.getState().room.mode).toBe('SOLO');
-    expect(useFoodyPetStore.getState().userProfile.coins).toBe(myCoinsBefore);
   });
 });

@@ -9,12 +9,20 @@ export type SfxName =
   | 'toyPlay'
   | 'chestClaim';
 
+/**
+ * 0ms 無縫循環 BGM（Web Audio API AudioBufferSourceNode）＋ 溫潤原聲感 SFX
+ * 音樂素材：CC0 1.0 Public Domain "Ukulele Forest (loop)" by StarNinjas (OpenGameArt.org)
+ */
 class SoundManager {
   private ctx: AudioContext | null = null;
-  private bgmAudio: HTMLAudioElement | null = null;
+  private bgmBuffer: AudioBuffer | null = null;
+  private bgmSource: AudioBufferSourceNode | null = null;
+  private bgmGain: GainNode | null = null;
+  private loadingPromise: Promise<AudioBuffer | null> | null = null;
+
   private bgmEnabled = true;
   private sfxEnabled = true;
-  private bgmVolume = 0.28;
+  private bgmVolume = 0.32;
   private unlocked = false;
 
   private ensureContext(): AudioContext | null {
@@ -34,6 +42,83 @@ class SoundManager {
     return this.ctx;
   }
 
+  private async loadBgmBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+    if (this.bgmBuffer) return this.bgmBuffer;
+    if (this.loadingPromise) return this.loadingPromise;
+
+    this.loadingPromise = (async () => {
+      // Prefer Ogg Vorbis (sample-accurate gapless), fallback to AAC M4A for Safari/iOS
+      const candidates = [
+        '/assets/audio/bgm_cozy.ogg',
+        '/assets/audio/bgm_cozy.m4a',
+      ];
+      for (const url of candidates) {
+        try {
+          const resp = await fetch(url);
+          if (!resp.ok) continue;
+          const arr = await resp.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arr);
+          this.bgmBuffer = decoded;
+          return decoded;
+        } catch {
+          // Try next codec
+        }
+      }
+      return null;
+    })();
+
+    return this.loadingPromise;
+  }
+
+  private startBufferLoop() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.bgmEnabled || !this.unlocked) return;
+    if (this.bgmSource) return; // already playing
+
+    void this.loadBgmBuffer(ctx).then((buffer) => {
+      if (!buffer || !this.bgmEnabled || !this.unlocked || this.bgmSource) return;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(this.bgmVolume, ctx.currentTime + 0.6);
+      gain.connect(ctx.destination);
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopStart = 0;
+      source.loopEnd = buffer.duration;
+      source.connect(gain);
+      source.start(0);
+
+      this.bgmGain = gain;
+      this.bgmSource = source;
+    });
+  }
+
+  private stopBufferLoop() {
+    const source = this.bgmSource;
+    const gain = this.bgmGain;
+    this.bgmSource = null;
+    this.bgmGain = null;
+
+    if (source && gain && this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0.0001, now + 0.18);
+        source.stop(now + 0.2);
+      } catch {
+        try {
+          source.stop();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   public syncSettings(settings: {
     bgmEnabled: boolean;
     sfxEnabled: boolean;
@@ -43,40 +128,26 @@ class SoundManager {
     this.sfxEnabled = settings.sfxEnabled;
     this.bgmVolume = settings.bgmVolume;
 
-    if (this.bgmAudio) {
-      this.bgmAudio.volume = this.bgmVolume;
-      if (this.bgmEnabled && this.unlocked) {
-        this.safePlayBgm();
-      } else {
-        this.bgmAudio.pause();
-      }
+    if (this.bgmGain && this.ctx) {
+      this.bgmGain.gain.setTargetAtTime(
+        this.bgmEnabled ? this.bgmVolume : 0.0001,
+        this.ctx.currentTime,
+        0.08
+      );
+    }
+
+    if (this.bgmEnabled && this.unlocked) {
+      this.startBufferLoop();
+    } else if (!this.bgmEnabled) {
+      this.stopBufferLoop();
     }
   }
 
   public unlockAndStartBgm() {
     this.unlocked = true;
     this.ensureContext();
-    if (!this.bgmAudio && typeof Audio !== 'undefined') {
-      const audio = new Audio('/assets/audio/bgm_cozy.mp3');
-      audio.loop = true;
-      audio.volume = this.bgmVolume;
-      audio.preload = 'auto';
-      this.bgmAudio = audio;
-    }
-    if (this.bgmAudio && this.bgmEnabled && this.bgmAudio.paused) {
-      this.safePlayBgm();
-    }
-  }
-
-  private safePlayBgm() {
-    if (!this.bgmAudio) return;
-    try {
-      const maybePromise = this.bgmAudio.play();
-      if (maybePromise && typeof maybePromise.catch === 'function') {
-        void maybePromise.catch(() => {});
-      }
-    } catch {
-      // Ignore autoplay or media playback restrictions
+    if (this.bgmEnabled) {
+      this.startBufferLoop();
     }
   }
 
@@ -88,60 +159,69 @@ class SoundManager {
     const now = ctx.currentTime;
     switch (name) {
       case 'tap':
-        this.tone(ctx, 560, 0.05, 'sine', 0.08, now, 680);
+        // Soft warm wood tap
+        this.warmPluck(ctx, 520, 0.055, 0.07, now, 620);
         break;
       case 'camera':
-        this.tone(ctx, 900, 0.04, 'triangle', 0.1, now, 300);
-        this.tone(ctx, 1200, 0.03, 'sine', 0.07, now + 0.045, 700);
+        // Soft shutter click
+        this.warmPluck(ctx, 780, 0.035, 0.08, now, 340);
+        this.warmPluck(ctx, 1080, 0.03, 0.055, now + 0.045, 720);
         break;
       case 'petPat':
-        this.tone(ctx, 523.25, 0.08, 'sine', 0.1, now);
-        this.tone(ctx, 659.25, 0.1, 'sine', 0.1, now + 0.07);
-        this.tone(ctx, 783.99, 0.14, 'sine', 0.09, now + 0.14);
+        // Gentle marimba major triad
+        this.warmPluck(ctx, 523.25, 0.11, 0.08, now);
+        this.warmPluck(ctx, 659.25, 0.13, 0.08, now + 0.07);
+        this.warmPluck(ctx, 783.99, 0.17, 0.075, now + 0.14);
         break;
       case 'toyPlay':
-        this.tone(ctx, 440, 0.07, 'triangle', 0.1, now, 587.33);
-        this.tone(ctx, 659.25, 0.08, 'triangle', 0.1, now + 0.09, 880);
-        this.tone(ctx, 987.77, 0.14, 'sine', 0.09, now + 0.18);
+        // Playful bouncy kalimba arpeggio
+        this.warmPluck(ctx, 587.33, 0.09, 0.085, now);
+        this.warmPluck(ctx, 783.99, 0.1, 0.085, now + 0.08);
+        this.warmPluck(ctx, 1046.5, 0.16, 0.08, now + 0.16);
         break;
       case 'coin':
-        this.tone(ctx, 987.77, 0.08, 'sine', 0.11, now);
-        this.tone(ctx, 1318.51, 0.18, 'sine', 0.11, now + 0.075);
+        // Soft bell chime
+        this.warmPluck(ctx, 987.77, 0.1, 0.085, now);
+        this.warmPluck(ctx, 1318.51, 0.22, 0.085, now + 0.075);
         break;
       case 'chestClaim':
         [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
-          this.tone(ctx, freq, 0.14, 'triangle', 0.11, now + i * 0.07);
+          this.warmPluck(ctx, freq, 0.18, 0.09, now + i * 0.07);
         });
         break;
       case 'feedHappy':
         [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((freq, i) => {
-          this.tone(ctx, freq, 0.13, 'sine', 0.1, now + i * 0.065);
+          this.warmPluck(ctx, freq, 0.16, 0.085, now + i * 0.065);
         });
         break;
       case 'feedBloated':
-        this.tone(ctx, 360, 0.14, 'sine', 0.11, now, 280);
-        this.tone(ctx, 290, 0.18, 'sine', 0.11, now + 0.13, 210);
+        this.warmPluck(ctx, 350, 0.15, 0.085, now, 285);
+        this.warmPluck(ctx, 285, 0.19, 0.085, now + 0.13, 220);
         break;
       case 'levelUp':
         [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((freq, i) => {
-          this.tone(ctx, freq, 0.18, 'triangle', 0.12, now + i * 0.085);
+          this.warmPluck(ctx, freq, 0.22, 0.095, now + i * 0.085);
         });
         break;
     }
   }
 
-  private tone(
+  /**
+   * Warm low-pass filtered marimba/kalimba pluck (no harsh electronic buzz)
+   */
+  private warmPluck(
     ctx: AudioContext,
     startFreq: number,
     duration: number,
-    type: OscillatorType,
     volume: number,
     startTime: number,
     endFreq?: number
   ) {
     const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-    osc.type = type;
+
+    osc.type = 'sine';
     osc.frequency.setValueAtTime(startFreq, startTime);
     if (endFreq) {
       osc.frequency.exponentialRampToValueAtTime(
@@ -149,12 +229,18 @@ class SoundManager {
         startTime + duration
       );
     }
-    gain.gain.setValueAtTime(0.001, startTime);
-    gain.gain.linearRampToValueAtTime(volume, startTime + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
 
-    osc.connect(gain);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2600, startTime);
+
+    gain.gain.setValueAtTime(0.0005, startTime);
+    gain.gain.linearRampToValueAtTime(volume, startTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0005, startTime + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
     gain.connect(ctx.destination);
+
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
   }

@@ -45,7 +45,7 @@ const MAGIC_FEED_LABELS: Record<
   VEGGIE_FRUIT: {
     label: '鮮蔬能量粒',
     emoji: '🥬',
-    badge: 'bg-[#E9F7EF] text-[#35805B]',
+    badge: 'bg-[#EAF8EE] text-[#2F7854]',
   },
   HIGH_PROTEIN: {
     label: '高蛋白肉乾',
@@ -63,19 +63,19 @@ const MAGIC_FEED_LABELS: Record<
     badge: 'bg-[#EAF5FB] text-[#3B82AD]',
   },
   HIGH_SUGAR: {
-    label: '高糖負擔警告',
+    label: '甜甜點心',
     emoji: '🍬',
-    badge: 'bg-[#FCEAEA] text-[#BA4A4A]',
+    badge: 'bg-[#FDECEC] text-[#B24545]',
   },
   DEEP_FRIED: {
-    label: '油炸負擔警告',
+    label: '香酥炸物',
     emoji: '🍟',
-    badge: 'bg-[#FCEAEA] text-[#BA4A4A]',
+    badge: 'bg-[#FDECEC] text-[#B24545]',
   },
   ULTRA_PROCESSED: {
-    label: '加工負擔提示',
-    emoji: '⚠️',
-    badge: 'bg-[#FDF0E6] text-[#B36630]',
+    label: '重口味小食',
+    emoji: '🍿',
+    badge: 'bg-[#FCEEE0] text-[#A85E2B]',
   },
 };
 
@@ -101,7 +101,6 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
   const [userNote, setUserNote] = useState('');
   const [showOverrideForm, setShowOverrideForm] = useState(false);
 
-  // Manual override string inputs
   const [ovCalories, setOvCalories] = useState('');
   const [ovProtein, setOvProtein] = useState('');
   const [ovSugar, setOvSugar] = useState('');
@@ -141,7 +140,6 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
     [ovCalories, ovProtein, ovSugar, ovFat, ovVeggie]
   );
 
-  // Live final analysis combines AI/Demo base result + portion scaling + highest-priority manual override lock
   const finalAnalysis = useMemo(() => {
     if (!baseAnalysis) return null;
     const locked = hasAnyOverride(currentOverride)
@@ -161,7 +159,12 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
     const todayCount =
       userProfile.lastFeedDate === today ? userProfile.dailyFeedCount : 0;
     return calculateFeedReward(finalAnalysis, activePetSpecies, todayCount);
-  }, [finalAnalysis, activePetSpecies, userProfile.dailyFeedCount, userProfile.lastFeedDate]);
+  }, [
+    finalAnalysis,
+    activePetSpecies,
+    userProfile.dailyFeedCount,
+    userProfile.lastFeedDate,
+  ]);
 
   if (!open) return null;
 
@@ -203,7 +206,7 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
       setStep('PREVIEW');
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : '辨識過程發生錯誤，請稍後再試';
+        err instanceof Error ? err.message : '辨識餐點時出了點小狀況，請再試一次';
       setErrorMsg(msg);
       setStep('PICK');
     }
@@ -221,7 +224,7 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
       setCompressed(comp);
       await runAnalysis({ img: comp, fileName: file.name });
     } catch {
-      setErrorMsg('讀取或壓縮圖片失敗，請換一張照片試試。');
+      setErrorMsg('讀取照片失敗，請換一張試試看。');
     }
   };
 
@@ -264,30 +267,21 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#3A2D24]/45 backdrop-blur-xs sm:items-center sm:p-4">
-      <div className="max-h-[90dvh] w-full max-w-[430px] overflow-y-auto rounded-t-[2rem] border border-[#EFE2D3] bg-[#FDFBF8] shadow-2xl sm:rounded-[2rem]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#3E2E22]/40 backdrop-blur-[2px] sm:items-center sm:p-4">
+      <div className="storybook-paper max-h-[88dvh] w-full max-w-[430px] overflow-y-auto rounded-t-[2rem] border-2 border-[#DECBB7] shadow-2xl sm:rounded-[2rem]">
         {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#F0E5D9] bg-[#FDFBF8]/95 px-5 py-4 backdrop-blur-md">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b-2 border-dashed border-[#E8D8C6] bg-[#FFF8EE] px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Wand2 className="h-5 w-5 text-[#E58A54]" />
-            <h2 className="text-base font-extrabold text-[#4A3B32]">
-              {step === 'PREVIEW' ? '魔法飼料轉化預覽卡' : '拍照記錄與餵食'}
+            <h2 className="text-base font-black text-[#4E392C]">
+              {step === 'PREVIEW' ? '魔法飼料預覽' : '分享今天這一餐'}
             </h2>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                isLiveGeminiReady
-                  ? 'bg-[#E9F7EF] text-[#35805B]'
-                  : 'bg-[#FFF3D8] text-[#B37517]'
-              }`}
-            >
-              {isLiveGeminiReady ? 'Gemini 2.5 Flash' : '離線試玩模式'}
-            </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="關閉"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3EAE0] text-[#7A6B60]"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EFE3D5] text-[#7A6555]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -295,13 +289,12 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
 
         <div className="space-y-4 p-5">
           {errorMsg && (
-            <div className="flex items-start gap-2 rounded-2xl border border-[#F2C6C6] bg-[#FFF2F2] p-3 text-xs font-semibold text-[#B54747]">
+            <div className="flex items-start gap-2 rounded-2xl border-2 border-[#EAB5B5] bg-[#FFF2F2] p-3 text-xs font-bold text-[#B24545]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          {/* Hidden File Inputs */}
           <input
             ref={cameraInputRef}
             type="file"
@@ -320,48 +313,43 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
 
           {step === 'PICK' && (
             <>
-              {/* Step 1: Primary Photo / Camera Actions */}
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => cameraInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-[#E58A54]/30 bg-gradient-to-b from-[#FFF5EB] to-[#FFECDC] py-6 text-[#B85E2B] shadow-xs transition hover:border-[#E58A54] active:scale-[0.98]"
+                  className="storybook-btn flex flex-col items-center justify-center gap-2 rounded-[1.5rem] border-2 border-[#E7B992] bg-[#FFF4E8] py-5 text-[#B85E2B]"
                 >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E58A54] text-white shadow-sm">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E58A54] text-white shadow-xs">
                     <Camera className="h-6 w-6" />
                   </div>
-                  <span className="text-sm font-extrabold">立即拍照</span>
-                  <span className="text-[11px] text-[#9E6B4B]">開啟相機拍餐點</span>
+                  <span className="text-sm font-black">拍下餐點</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => galleryInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-[#5BA98B]/30 bg-gradient-to-b from-[#F0FAF5] to-[#E3F5EC] py-6 text-[#34785D] shadow-xs transition hover:border-[#5BA98B] active:scale-[0.98]"
+                  className="storybook-btn flex flex-col items-center justify-center gap-2 rounded-[1.5rem] border-2 border-[#A7D5BE] bg-[#EEF9F3] py-5 text-[#2F7854]"
                 >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#5BA98B] text-white shadow-sm">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#5BA98B] text-white shadow-xs">
                     <ImagePlus className="h-6 w-6" />
                   </div>
-                  <span className="text-sm font-extrabold">相簿選圖</span>
-                  <span className="text-[11px] text-[#558A74]">自動壓縮 ≤1024px</span>
+                  <span className="text-sm font-black">從相簿選擇</span>
                 </button>
               </div>
 
-              {/* Optional Text Note */}
               <div>
-                <label className="mb-1 block text-xs font-bold text-[#7A6B60]">
-                  餐點補充備註（選填）
+                <label className="mb-1 block text-xs font-black text-[#7C6555]">
+                  小備註（選填）
                 </label>
                 <input
                   type="text"
                   value={userNote}
                   onChange={(e) => setUserNote(e.target.value)}
-                  placeholder="例：去皮雞胸肉、半碗五穀飯、無糖綠茶"
-                  className="w-full rounded-2xl border border-[#E6D9CB] bg-white px-3.5 py-2.5 text-sm text-[#4A3B32] focus:border-[#E58A54] focus:outline-none"
+                  placeholder="例：去皮雞胸肉、半碗飯、無糖綠茶"
+                  className="w-full rounded-2xl border-2 border-[#E4D3C1] bg-[#FFFDF8] px-3.5 py-2.5 text-sm font-medium text-[#4E392C] focus:border-[#E58A54] focus:outline-none"
                 />
               </div>
 
-              {/* Collapsible Pre-Analysis Manual Nutrition Override */}
               <OverrideFormAccordion
                 open={showOverrideForm}
                 onToggle={() => setShowOverrideForm((v) => !v)}
@@ -377,12 +365,10 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
                 setOvVeggie={setOvVeggie}
               />
 
-              {/* Quick Demo / Sample Meals for instant 2-tap testing */}
-              <div className="rounded-3xl border border-[#EFE2D3] bg-white p-3.5">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-[#5A493E]">
-                    ✨ 一鍵試玩範例餐點（免拍照快速體驗）
-                  </span>
+              {/* Quick sample meals */}
+              <div className="storybook-card rounded-[1.4rem] p-3.5">
+                <div className="mb-2 text-xs font-black text-[#6E5646]">
+                  🍱 快速選擇常見餐點
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {DEMO_MEAL_PRESETS.map((preset) => (
@@ -391,7 +377,7 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
                       type="button"
                       data-testid={`demo-preset-${preset.id}`}
                       onClick={() => handleQuickDemoPreset(preset.id)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#EAE0D5] bg-[#FCF8F3] px-3 py-1.5 text-xs font-bold text-[#5A493E] transition hover:border-[#E58A54] hover:bg-[#FFF3E8]"
+                      className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-[#E4D3C1] bg-[#FFFDF8] px-3 py-1.5 text-xs font-bold text-[#5A4537] transition hover:border-[#E58A54] hover:bg-[#FFF4E8]"
                     >
                       <span>{preset.emoji}</span>
                       <span>{preset.label}</span>
@@ -407,200 +393,184 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#FFF2E6]">
                 <Loader2 className="h-8 w-8 animate-spin text-[#E58A54]" />
               </div>
-              <p className="mt-4 text-sm font-extrabold text-[#4A3B32]">
-                正在將餐點轉化為魔法飼料…
-              </p>
-              <p className="mt-1 text-xs text-[#8E7A6B]">
-                {isLiveGeminiReady
-                  ? 'Gemini 2.5 Flash 正在分析營養與寵物評語'
-                  : '離線試玩引擎正在估算營養能量'}
+              <p className="mt-4 text-sm font-black text-[#4E392C]">
+                正在把餐點變成魔法飼料…
               </p>
             </div>
           )}
 
-          {step === 'PREVIEW' && finalAnalysis && previewDelta && previewReward && (
-            <>
-              {/* Preview Top Card */}
-              <div className="flex gap-3.5 rounded-3xl border border-[#EFE2D3] bg-white p-3.5 shadow-xs">
-                {compressed ? (
-                  <img
-                    src={compressed.previewDataUrl}
-                    alt={finalAnalysis.foodName}
-                    className="h-20 w-20 shrink-0 rounded-2xl object-cover"
-                  />
-                ) : (
-                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-[#FFF4E8] text-3xl">
-                    🍽️
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h3 className="truncate text-base font-extrabold text-[#4A3B32]">
-                      {finalAnalysis.foodName}
-                    </h3>
-                    {finalAnalysis.nutrition.isOverrideApplied && (
-                      <span
-                        data-testid="override-locked-badge"
-                        className="inline-flex items-center gap-1 rounded-full bg-[#EDE9FE] px-2 py-0.5 text-[10px] font-extrabold text-[#6D28D9]"
-                      >
-                        <Lock className="h-2.5 w-2.5" />
-                        手動標示已鎖定
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#7A6B60]">
-                    「{finalAnalysis.petReactionText}」
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {finalAnalysis.categoryTags.map((tag) => {
-                      const m = MAGIC_FEED_LABELS[tag];
-                      return (
+          {step === 'PREVIEW' &&
+            finalAnalysis &&
+            previewDelta &&
+            previewReward && (
+              <>
+                <div className="storybook-card flex gap-3.5 rounded-[1.4rem] p-3.5">
+                  {compressed ? (
+                    <img
+                      src={compressed.previewDataUrl}
+                      alt={finalAnalysis.foodName}
+                      className="h-20 w-20 shrink-0 rounded-2xl object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-[#FFF4E6] text-3xl">
+                      🍽️
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="truncate text-base font-black text-[#4E392C]">
+                        {finalAnalysis.foodName}
+                      </h3>
+                      {finalAnalysis.nutrition.isOverrideApplied && (
                         <span
-                          key={tag}
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${m.badge}`}
+                          data-testid="override-locked-badge"
+                          className="inline-flex items-center gap-1 rounded-full bg-[#EDE9FE] px-2 py-0.5 text-[10px] font-black text-[#6D28D9]"
                         >
-                          <span>{m.emoji}</span>
-                          <span>{m.label}</span>
+                          <Lock className="h-2.5 w-2.5" />
+                          已套用標示
                         </span>
-                      );
-                    })}
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-[#7C6555]">
+                      「{finalAnalysis.petReactionText}」
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {finalAnalysis.categoryTags.map((tag) => {
+                        const m = MAGIC_FEED_LABELS[tag];
+                        return (
+                          <span
+                            key={tag}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${m.badge}`}
+                          >
+                            <span>{m.emoji}</span>
+                            <span>{m.label}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Nutrition Grid */}
-              <div className="grid grid-cols-5 gap-1.5 rounded-2xl bg-[#F8F2EA] p-2.5 text-center">
-                <NutrientPill
-                  label="熱量"
-                  val={`${finalAnalysis.nutrition.caloriesKcal}`}
-                  unit="kcal"
-                />
-                <NutrientPill
-                  label="蛋白"
-                  val={`${finalAnalysis.nutrition.proteinGrams}`}
-                  unit="g"
-                />
-                <NutrientPill
-                  label="糖"
-                  val={`${finalAnalysis.nutrition.sugarGrams}`}
-                  unit="g"
-                />
-                <NutrientPill
-                  label="脂肪"
-                  val={`${finalAnalysis.nutrition.fatGrams}`}
-                  unit="g"
-                />
-                <NutrientPill
-                  label="蔬果"
-                  val={`${finalAnalysis.nutrition.veggieServings}`}
-                  unit="份"
-                />
-              </div>
+                <div className="grid grid-cols-5 gap-1.5 rounded-2xl border border-[#E7D8C7] bg-[#F9F2E8] p-2 text-center">
+                  <NutrientPill
+                    label="熱量"
+                    val={`${finalAnalysis.nutrition.caloriesKcal}`}
+                    unit="kcal"
+                  />
+                  <NutrientPill
+                    label="蛋白"
+                    val={`${finalAnalysis.nutrition.proteinGrams}`}
+                    unit="g"
+                  />
+                  <NutrientPill
+                    label="糖"
+                    val={`${finalAnalysis.nutrition.sugarGrams}`}
+                    unit="g"
+                  />
+                  <NutrientPill
+                    label="脂肪"
+                    val={`${finalAnalysis.nutrition.fatGrams}`}
+                    unit="g"
+                  />
+                  <NutrientPill
+                    label="蔬果"
+                    val={`${finalAnalysis.nutrition.veggieServings}`}
+                    unit="份"
+                  />
+                </div>
 
-              {/* Portion Multiplier Chips */}
-              <div className="flex items-center justify-between rounded-2xl border border-[#EFE2D3] bg-white px-3.5 py-2.5">
-                <span className="text-xs font-bold text-[#6E5C4F]">
-                  一鍵份量微調
-                  {finalAnalysis.nutrition.isOverrideApplied && (
-                    <span className="ml-1 text-[10px] text-[#9E8B7D]">
-                      （覆寫鎖定中）
+                {/* Portion Adjustment */}
+                <div className="storybook-card flex items-center justify-between rounded-2xl px-3.5 py-2.5">
+                  <span className="text-xs font-black text-[#6E5646]">
+                    份量微調
+                  </span>
+                  <div className="flex gap-1.5">
+                    {([0.5, 1, 1.5] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        disabled={finalAnalysis.nutrition.isOverrideApplied}
+                        onClick={() => {
+                          soundManager.playSfx('tap');
+                          setPortionMultiplier(m);
+                        }}
+                        className={`rounded-xl px-3 py-1 text-xs font-black transition ${
+                          portionMultiplier === m
+                            ? 'bg-[#E58A54] text-white'
+                            : 'bg-[#F5ECE2] text-[#7A6555]'
+                        } disabled:opacity-45`}
+                      >
+                        {m} 份
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <OverrideFormAccordion
+                  open={showOverrideForm}
+                  onToggle={() => setShowOverrideForm((v) => !v)}
+                  ovCalories={ovCalories}
+                  ovProtein={ovProtein}
+                  ovSugar={ovSugar}
+                  ovFat={ovFat}
+                  ovVeggie={ovVeggie}
+                  setOvCalories={setOvCalories}
+                  setOvProtein={setOvProtein}
+                  setOvSugar={setOvSugar}
+                  setOvFat={setOvFat}
+                  setOvVeggie={setOvVeggie}
+                />
+
+                {/* Expected Delta & Coins */}
+                <div className="rounded-2xl border-2 border-[#E6D4BF] bg-[#FFF8EE] p-3.5">
+                  <div className="flex items-center justify-between text-xs font-black text-[#4E392C]">
+                    <span>給萌寵的能量</span>
+                    <span className="text-[#A36A0F]">
+                      {previewReward.dailyCapReached
+                        ? '今日已領滿 4 次獎勵'
+                        : `+${previewReward.totalCoins} 🪙`}
                     </span>
-                  )}
-                </span>
-                <div className="flex gap-1.5">
-                  {([0.5, 1, 1.5] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      disabled={finalAnalysis.nutrition.isOverrideApplied}
-                      onClick={() => {
-                        soundManager.playSfx('tap');
-                        setPortionMultiplier(m);
-                      }}
-                      className={`rounded-xl px-3 py-1 text-xs font-extrabold transition ${
-                        portionMultiplier === m
-                          ? 'bg-[#E58A54] text-white'
-                          : 'bg-[#F5ECE2] text-[#7A6B60]'
-                      } disabled:opacity-45`}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2 text-xs font-black">
+                    <span className="rounded-full bg-[#FFFDF8] px-2.5 py-1 text-[#2F7854]">
+                      活力 +{previewDelta.vitality}
+                    </span>
+                    <span className="rounded-full bg-[#FFFDF8] px-2.5 py-1 text-[#C86E38]">
+                      肌肉 +{previewDelta.muscle}
+                    </span>
+                    <span
+                      className={`rounded-full bg-[#FFFDF8] px-2.5 py-1 ${
+                        previewDelta.purity >= 0
+                          ? 'text-[#3B82AD]'
+                          : 'text-[#B24545]'
+                      }`}
                     >
-                      {m} 份
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Manual Override Accordion inside Preview */}
-              <OverrideFormAccordion
-                open={showOverrideForm}
-                onToggle={() => setShowOverrideForm((v) => !v)}
-                ovCalories={ovCalories}
-                ovProtein={ovProtein}
-                ovSugar={ovSugar}
-                ovFat={ovFat}
-                ovVeggie={ovVeggie}
-                setOvCalories={setOvCalories}
-                setOvProtein={setOvProtein}
-                setOvSugar={setOvSugar}
-                setOvFat={setOvFat}
-                setOvVeggie={setOvVeggie}
-              />
-
-              {/* Expected Pet Effect & Reward Preview */}
-              <div className="rounded-3xl border border-[#E9DCCD] bg-gradient-to-r from-[#FFF9F1] to-[#F3FAF6] p-3.5">
-                <div className="flex items-center justify-between text-xs font-extrabold text-[#4A3B32]">
-                  <span>預計轉化能量</span>
-                  <span className="text-[#B87A14]">
-                    {previewReward.dailyCapReached
-                      ? '今日獎勵已達 4 次上限（仍記錄數值）'
-                      : `+${previewReward.totalCoins} 食光幣 / +${previewReward.xpGained} XP`}
-                  </span>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold">
-                  <span className="rounded-full bg-white px-2.5 py-1 text-[#35805B] shadow-2xs">
-                    活力 +{previewDelta.vitality}
-                  </span>
-                  <span className="rounded-full bg-white px-2.5 py-1 text-[#C86E38] shadow-2xs">
-                    肌肉 +{previewDelta.muscle}
-                  </span>
-                  <span
-                    className={`rounded-full bg-white px-2.5 py-1 shadow-2xs ${
-                      previewDelta.purity >= 0
-                        ? 'text-[#3B82AD]'
-                        : 'text-[#BA4A4A]'
-                    }`}
-                  >
-                    清爽 {previewDelta.purity >= 0 ? '+' : ''}
-                    {previewDelta.purity}
-                  </span>
-                  {previewReward.petBuffLabel && (
-                    <span className="rounded-full bg-[#FFF3D1] px-2.5 py-1 text-[#A76C12]">
-                      ⭐ {previewReward.petBuffLabel}
+                      清爽 {previewDelta.purity >= 0 ? '+' : ''}
+                      {previewDelta.purity}
                     </span>
-                  )}
+                  </div>
                 </div>
-              </div>
 
-              {/* Confirm Feed CTA */}
-              <div className="flex gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setStep('PICK')}
-                  className="rounded-2xl border border-[#E5D7C8] px-4 py-3.5 text-xs font-bold text-[#7A6B60]"
-                >
-                  重選
-                </button>
-                <button
-                  type="button"
-                  data-testid="confirm-feed-btn"
-                  onClick={handleConfirmFeed}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-[#E58A54] py-3.5 text-sm font-extrabold text-white shadow-lg shadow-[#E58A54]/30 transition hover:bg-[#D77B45] active:scale-[0.98]"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  確認餵食寵物！
-                </button>
-              </div>
-            </>
-          )}
+                <div className="flex gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setStep('PICK')}
+                    className="rounded-2xl border-2 border-[#E4D3C1] px-4 py-3 text-xs font-black text-[#7C6555]"
+                  >
+                    重選
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="confirm-feed-btn"
+                    onClick={handleConfirmFeed}
+                    className="storybook-btn flex flex-1 items-center justify-center gap-2 rounded-2xl border-[#C46A34] bg-[#E58A54] py-3.5 text-sm font-black text-white"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    餵給萌寵吃！
+                  </button>
+                </div>
+              </>
+            )}
         </div>
       </div>
     </div>
@@ -617,10 +587,10 @@ function NutrientPill({
   unit: string;
 }) {
   return (
-    <div className="rounded-xl bg-white px-1 py-1.5 shadow-2xs">
-      <div className="text-[10px] font-bold text-[#8E7A6B]">{label}</div>
-      <div className="text-xs font-extrabold text-[#4A3B32]">{val}</div>
-      <div className="text-[9px] text-[#A28F80]">{unit}</div>
+    <div className="rounded-xl bg-[#FFFDF8] px-1 py-1.5">
+      <div className="text-[10px] font-bold text-[#947E6E]">{label}</div>
+      <div className="text-xs font-black text-[#4E392C]">{val}</div>
+      <div className="text-[9px] text-[#A69283]">{unit}</div>
     </div>
   );
 }
@@ -648,19 +618,19 @@ function OverrideFormAccordion(props: {
   ].filter((v) => v.trim() !== '').length;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#E8DBCC] bg-white">
+    <div className="storybook-card overflow-hidden rounded-2xl">
       <button
         type="button"
         data-testid="toggle-override-btn"
         onClick={props.onToggle}
-        className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-[#5A493E]"
+        className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-black text-[#5A4537]"
       >
         <span className="inline-flex items-center gap-1.5">
           <Lock className="h-3.5 w-3.5 text-[#7C3AED]" />
-          手動輸入營養標示（最高優先級覆寫）
+          填入包裝營養標示（選填）
           {filledCount > 0 && (
-            <span className="rounded-full bg-[#EDE9FE] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6D28D9]">
-              已鎖定 {filledCount} 項
+            <span className="rounded-full bg-[#EDE9FE] px-1.5 py-0.5 text-[10px] font-black text-[#6D28D9]">
+              已填 {filledCount} 項
             </span>
           )}
         </span>
@@ -672,46 +642,43 @@ function OverrideFormAccordion(props: {
       </button>
 
       {props.open && (
-        <div className="border-t border-[#F0E5D9] bg-[#FCF9F5] p-3.5">
-          <p className="mb-2.5 text-[11px] text-[#867467]">
-            填寫超商便當或飲料包裝上的精準數值，系統將 100% 鎖定採用，不會被 AI 改寫。
-          </p>
+        <div className="border-t-2 border-dashed border-[#ECE0D1] bg-[#FCF7EF] p-3.5">
           <div className="grid grid-cols-2 gap-2.5">
             <OverrideField
               label="熱量 (kcal)"
               testId="ov-calories"
               value={props.ovCalories}
               onChange={props.setOvCalories}
-              placeholder="例如 280"
+              placeholder="280"
             />
             <OverrideField
               label="蛋白質 (g)"
               testId="ov-protein"
               value={props.ovProtein}
               onChange={props.setOvProtein}
-              placeholder="例如 35"
+              placeholder="35"
             />
             <OverrideField
               label="糖 (g)"
               testId="ov-sugar"
               value={props.ovSugar}
               onChange={props.setOvSugar}
-              placeholder="例如 0"
+              placeholder="0"
             />
             <OverrideField
               label="脂肪 (g)"
               testId="ov-fat"
               value={props.ovFat}
               onChange={props.setOvFat}
-              placeholder="例如 12"
+              placeholder="12"
             />
             <div className="col-span-2">
               <OverrideField
-                label="蔬果份數（1 份約 100g）"
+                label="蔬果份數（1 份約拳頭大）"
                 testId="ov-veggie"
                 value={props.ovVeggie}
                 onChange={props.setOvVeggie}
-                placeholder="例如 1.5"
+                placeholder="1.5"
               />
             </div>
           </div>
@@ -736,7 +703,7 @@ function OverrideField({
 }) {
   return (
     <div>
-      <label className="mb-1 block text-[11px] font-bold text-[#6E5C4F]">
+      <label className="mb-1 block text-[11px] font-bold text-[#7C6555]">
         {label}
       </label>
       <input
@@ -748,7 +715,7 @@ function OverrideField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-xl border border-[#E5D7C8] bg-white px-3 py-2 text-xs font-bold text-[#4A3B32] focus:border-[#7C3AED] focus:outline-none"
+        className="w-full rounded-xl border-2 border-[#E4D3C1] bg-[#FFFDF8] px-3 py-1.5 text-xs font-bold text-[#4E392C] focus:border-[#E58A54] focus:outline-none"
       />
     </div>
   );

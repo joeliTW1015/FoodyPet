@@ -14,7 +14,8 @@ export default defineConfig({
         'assets/pets/*.webp',
         'assets/rooms/*.webp',
         'assets/items/*.webp',
-        'assets/audio/*.mp3',
+        'assets/audio/*.ogg',
+        'assets/audio/*.m4a',
       ],
       manifest: {
         name: 'FoodyPet 食光萌寵',
@@ -58,7 +59,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,mp3}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,ogg,m4a}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
     }),

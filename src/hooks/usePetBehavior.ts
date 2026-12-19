@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PET_CATALOG } from '../data/catalog';
+import { DECO_CATALOG, PET_CATALOG } from '../data/catalog';
+import { clampFloorCoord } from '../lib/roomLayout';
 import type {
   OverallPetState,
   PetSpeciesId,
+  PlacedRoomItem,
   RoomCoordinate,
 } from '../types/models';
 
@@ -12,6 +14,7 @@ export type PetActivity =
   | 'WALKING'
   | 'TOY_EXCITED'
   | 'TOY_DECLINE'
+  | 'FACILITY_USE'
   | 'RUBBING'
   | 'PICKED_UP'
   | 'CELEBRATING';
@@ -19,10 +22,9 @@ export type PetActivity =
 interface UsePetBehaviorOptions {
   speciesId: PetSpeciesId;
   overallState: OverallPetState;
-  hasToy: boolean;
-  toyPosition: RoomCoordinate;
+  placedItems: PlacedRoomItem[];
   onAutonomousSpeech?: (text: string) => void;
-  onAutonomousToyPlay?: () => void;
+  onAutonomousItemInteract?: (item: PlacedRoomItem, excited: boolean) => void;
 }
 
 const WALK_STEP_MS: Record<OverallPetState, number> = {
@@ -39,26 +41,21 @@ const WALK_SPEED_PCT_PER_SEC: Record<OverallPetState, number> = {
   BLOATED: 11.5,
 };
 
-function clampFloorPos(x: number, y: number): RoomCoordinate {
-  return {
-    x: Math.max(18, Math.min(82, x)),
-    y: Math.max(7, Math.min(23, y)),
-  };
-}
-
 export function usePetBehavior({
   speciesId,
   overallState,
-  hasToy,
-  toyPosition,
+  placedItems,
   onAutonomousSpeech,
-  onAutonomousToyPlay,
+  onAutonomousItemInteract,
 }: UsePetBehaviorOptions) {
   const [activity, setActivity] = useState<PetActivity>('IDLE_1');
-  const [pos, setPos] = useState<RoomCoordinate>({ x: 50, y: 11 });
+  const [pos, setPos] = useState<RoomCoordinate>({ x: 50, y: 12 });
   const [facing, setFacing] = useState<'left' | 'right'>('right');
   const [walkFrame, setWalkFrame] = useState<0 | 1>(0);
   const [patCombo, setPatCombo] = useState(0);
+  const [activeInteractInstanceId, setActiveInteractInstanceId] = useState<
+    string | null
+  >(null);
 
   const posRef = useRef<RoomCoordinate>(pos);
   const targetRef = useRef<RoomCoordinate | null>(null);
@@ -66,6 +63,7 @@ export function usePetBehavior({
   const activityRef = useRef<PetActivity>(activity);
   const stateRef = useRef<OverallPetState>(overallState);
   const speciesRef = useRef<PetSpeciesId>(speciesId);
+  const placedRef = useRef<PlacedRoomItem[]>(placedItems);
   const lastPatAtRef = useRef<number>(0);
   const actionTimeoutRef = useRef<number | null>(null);
 
@@ -73,11 +71,12 @@ export function usePetBehavior({
   activityRef.current = activity;
   stateRef.current = overallState;
   speciesRef.current = speciesId;
+  placedRef.current = placedItems;
 
   const isHealthy = overallState === 'RADIANT' || overallState === 'HEALTHY';
   const petMeta = PET_CATALOG[speciesId];
 
-  // Preload all 17 sprites for active pet to guarantee flicker-free frame swaps
+  // Preload all 17 sprites for active pet to guarantee flicker-free transitions
   useEffect(() => {
     const urls: string[] = [];
     if (petMeta.animations) {
@@ -108,7 +107,8 @@ export function usePetBehavior({
   const walkTo = useCallback(
     (destX: number, destY: number, onArrive?: () => void) => {
       clearActionTimer();
-      const clamped = clampFloorPos(destX, destY);
+      setActiveInteractInstanceId(null);
+      const clamped = clampFloorCoord(destX, destY);
       const dx = clamped.x - posRef.current.x;
       if (Math.abs(dx) > 1.5) {
         setFacing(dx >= 0 ? 'right' : 'left');
@@ -174,7 +174,7 @@ export function usePetBehavior({
     return () => window.cancelAnimationFrame(rafId);
   }, [activity]);
 
-  // 2-frame walk sprite cadence
+  // 2-frame walk cadence
   useEffect(() => {
     if (activity !== 'WALKING') return;
     const ms = WALK_STEP_MS[overallState];
@@ -184,42 +184,87 @@ export function usePetBehavior({
     return () => window.clearInterval(id);
   }, [activity, overallState]);
 
-  // Trigger toy interaction (state-gated: excited ONLY when RADIANT / HEALTHY)
-  const reactToToy = useCallback(
-    (source: 'player' | 'auto' = 'player') => {
+  /**
+   * 依物件類型（TOY / FACILITY）與寵物健康狀態觸發對應互動
+   */
+  const executeItemInteraction = useCallback(
+    (
+      item: PlacedRoomItem,
+      source: 'player' | 'auto' = 'player'
+    ): 'excited' | 'gentle' | 'declined' => {
       clearActionTimer();
+      const meta = DECO_CATALOG[item.itemId];
+      const profile = meta?.interaction;
       const st = stateRef.current;
+      const healthyNow = st === 'RADIANT' || st === 'HEALTHY';
       const pet = PET_CATALOG[speciesRef.current];
-      if (st === 'RADIANT' || st === 'HEALTHY') {
-        setActivity('TOY_EXCITED');
+
+      if (!profile) {
+        setActivity('IDLE_2');
+        return 'gentle';
+      }
+
+      if (profile.kind === 'TOY') {
+        if (healthyNow) {
+          setActivity('TOY_EXCITED');
+          setActiveInteractInstanceId(item.instanceId);
+          if (source === 'auto') {
+            onAutonomousItemInteract?.(item, true);
+            onAutonomousSpeech?.(profile.actionText || pet.toyExcitedText);
+          }
+          actionTimeoutRef.current = window.setTimeout(() => {
+            setActivity('IDLE_1');
+            setActiveInteractInstanceId(null);
+          }, 2900);
+          return 'excited';
+        } else {
+          setActivity('TOY_DECLINE');
+          setActiveInteractInstanceId(null);
+          actionTimeoutRef.current = window.setTimeout(() => {
+            setActivity('IDLE_2');
+          }, 2200);
+          return 'declined';
+        }
+      }
+
+      // FACILITY interaction
+      if (healthyNow || !profile.requiresHealthyForExcitement) {
+        setActivity(healthyNow ? 'TOY_EXCITED' : 'FACILITY_USE');
+        setActiveInteractInstanceId(item.instanceId);
         if (source === 'auto') {
-          onAutonomousToyPlay?.();
-          onAutonomousSpeech?.(pet.toyExcitedText);
+          onAutonomousItemInteract?.(item, healthyNow);
+          onAutonomousSpeech?.(
+            healthyNow
+              ? profile.actionText
+              : profile.gentleUnhealthyText ?? profile.actionText
+          );
         }
         actionTimeoutRef.current = window.setTimeout(() => {
           setActivity('IDLE_1');
+          setActiveInteractInstanceId(null);
         }, 2800);
-        return 'excited' as const;
+        return healthyNow ? 'excited' : 'gentle';
       } else {
         setActivity('TOY_DECLINE');
+        setActiveInteractInstanceId(null);
         actionTimeoutRef.current = window.setTimeout(() => {
           setActivity('IDLE_2');
         }, 2200);
-        return 'declined' as const;
+        return 'declined';
       }
     },
-    [clearActionTimer, onAutonomousSpeech, onAutonomousToyPlay]
+    [clearActionTimer, onAutonomousItemInteract, onAutonomousSpeech]
   );
 
-  // Autonomous room life scheduler
+  // Autonomous room life scheduler (actively seeks out TOYs when healthy!)
   useEffect(() => {
     const scheduleNext = () => {
       const delay =
         stateRef.current === 'RADIANT'
           ? 2400 + Math.random() * 1800
           : stateRef.current === 'HEALTHY'
-          ? 3000 + Math.random() * 2400
-          : 3800 + Math.random() * 2800;
+          ? 3000 + Math.random() * 2300
+          : 3800 + Math.random() * 2600;
 
       return window.setTimeout(() => {
         const curAct = activityRef.current;
@@ -228,21 +273,53 @@ export function usePetBehavior({
           const healthyNow =
             stateRef.current === 'RADIANT' || stateRef.current === 'HEALTHY';
 
-          if (healthyNow && hasToy && r < 0.24) {
-            // Autonomously walk over to equipped toy and play excitedly!
-            const targetX =
-              toyPosition.x > 50 ? toyPosition.x - 14 : toyPosition.x + 14;
-            walkTo(targetX, Math.min(20, Math.max(8, toyPosition.y)), () => {
-              setFacing(toyPosition.x >= targetX ? 'right' : 'left');
-              reactToToy('auto');
+          const toys = placedRef.current.filter(
+            (p) => DECO_CATALOG[p.itemId]?.interaction?.kind === 'TOY'
+          );
+          const facilities = placedRef.current.filter(
+            (p) => DECO_CATALOG[p.itemId]?.interaction?.kind === 'FACILITY'
+          );
+          const gentleFacilities = facilities.filter(
+            (p) =>
+              DECO_CATALOG[p.itemId]?.interaction
+                ?.requiresHealthyForExcitement === false
+          );
+
+          if (healthyNow && toys.length > 0 && r < 0.34) {
+            // Actively seek out a real TOY and play excitedly!
+            const chosen = toys[Math.floor(Math.random() * toys.length)];
+            const standX =
+              chosen.x > 50 ? chosen.x - 11 : chosen.x + 11;
+            walkTo(standX, chosen.y, () => {
+              setFacing(chosen.x >= standX ? 'right' : 'left');
+              executeItemInteraction(chosen, 'auto');
             });
-          } else if (r < (healthyNow ? 0.68 : 0.44)) {
-            // Pick a gentle walkable destination on wooden floor
+          } else if (healthyNow && facilities.length > 0 && r < 0.46) {
+            const chosen =
+              facilities[Math.floor(Math.random() * facilities.length)];
+            const standX =
+              chosen.x > 50 ? chosen.x - 12 : chosen.x + 12;
+            walkTo(standX, chosen.y, () => {
+              setFacing(chosen.x >= standX ? 'right' : 'left');
+              executeItemInteraction(chosen, 'auto');
+            });
+          } else if (!healthyNow && gentleFacilities.length > 0 && r < 0.25) {
+            // Even when tired/bloated, pet may gently visit water fountain or cozy mat
+            const chosen =
+              gentleFacilities[
+                Math.floor(Math.random() * gentleFacilities.length)
+              ];
+            const standX =
+              chosen.x > 50 ? chosen.x - 11 : chosen.x + 11;
+            walkTo(standX, chosen.y, () => {
+              setFacing(chosen.x >= standX ? 'right' : 'left');
+              executeItemInteraction(chosen, 'auto');
+            });
+          } else if (r < (healthyNow ? 0.74 : 0.46)) {
             const nextX = 20 + Math.random() * 60;
-            const nextY = 8 + Math.random() * 13;
+            const nextY = 7 + Math.random() * 16;
             walkTo(nextX, nextY);
           } else {
-            // Switch between the two idle poses (idle1 <-> idle2)
             setActivity(curAct === 'IDLE_1' ? 'IDLE_2' : 'IDLE_1');
           }
         }
@@ -252,7 +329,7 @@ export function usePetBehavior({
 
     let timerId = scheduleNext();
     return () => window.clearTimeout(timerId);
-  }, [hasToy, reactToToy, toyPosition.x, toyPosition.y, walkTo]);
+  }, [executeItemInteraction, walkTo]);
 
   // Public interactive commands
   const callPetTo = useCallback(
@@ -262,75 +339,90 @@ export function usePetBehavior({
     [walkTo]
   );
 
-  const teaseWithToy = useCallback(
-    (dest: RoomCoordinate): 'excited' | 'declined' => {
+  const interactWithItem = useCallback(
+    (item: PlacedRoomItem): 'excited' | 'gentle' | 'declined' => {
+      const meta = DECO_CATALOG[item.itemId];
+      const profile = meta?.interaction;
       const cur = posRef.current;
-      const dist = Math.hypot(dest.x - cur.x, dest.y - cur.y);
-      const standX = dest.x > cur.x ? dest.x - 12 : dest.x + 12;
+      const dist = Math.hypot(item.x - cur.x, item.y - cur.y);
+      const standX = item.x > cur.x ? item.x - 11 : item.x + 11;
 
-      if (isHealthy) {
-        if (dist > 16) {
-          walkTo(standX, dest.y, () => {
-            setFacing(dest.x >= standX ? 'right' : 'left');
-            reactToToy('player');
+      const willEngage =
+        isHealthy || profile?.requiresHealthyForExcitement === false;
+
+      if (willEngage) {
+        if (dist > 15) {
+          walkTo(standX, item.y, () => {
+            setFacing(item.x >= standX ? 'right' : 'left');
+            executeItemInteraction(item, 'player');
           });
         } else {
-          setFacing(dest.x >= cur.x ? 'right' : 'left');
-          reactToToy('player');
+          setFacing(item.x >= cur.x ? 'right' : 'left');
+          executeItemInteraction(item, 'player');
         }
-        return 'excited';
+        return isHealthy ? 'excited' : 'gentle';
       } else {
-        setFacing(dest.x >= cur.x ? 'right' : 'left');
-        reactToToy('player');
+        setFacing(item.x >= cur.x ? 'right' : 'left');
+        executeItemInteraction(item, 'player');
         return 'declined';
       }
     },
-    [isHealthy, reactToToy, walkTo]
+    [executeItemInteraction, isHealthy, walkTo]
   );
 
-  const onToyDragMove = useCallback(
-    (toyX: number, toyY: number): 'excited' | 'chasing' | 'declined' => {
+  const onItemDragTease = useCallback(
+    (
+      item: PlacedRoomItem,
+      dragX: number,
+      dragY: number
+    ): 'excited' | 'chasing' | 'declined' | 'none' => {
+      const meta = DECO_CATALOG[item.itemId];
+      if (meta?.interaction?.kind !== 'TOY') return 'none';
+
       const cur = posRef.current;
-      const dist = Math.hypot(toyX - cur.x, toyY - cur.y);
-      setFacing(toyX >= cur.x ? 'right' : 'left');
+      const dist = Math.hypot(dragX - cur.x, dragY - cur.y);
+      setFacing(dragX >= cur.x ? 'right' : 'left');
 
       if (!isHealthy) {
         if (activityRef.current !== 'TOY_DECLINE') {
-          reactToToy('player');
+          executeItemInteraction(item, 'player');
         }
         return 'declined';
       }
 
       if (dist <= 22) {
         targetRef.current = null;
+        setActiveInteractInstanceId(item.instanceId);
         if (activityRef.current !== 'TOY_EXCITED') {
           clearActionTimer();
           setActivity('TOY_EXCITED');
         }
         return 'excited';
       } else {
-        const chaseX = toyX > cur.x ? toyX - 10 : toyX + 10;
-        walkTo(chaseX, toyY, () => {
-          setFacing(toyX >= chaseX ? 'right' : 'left');
-          reactToToy('player');
+        const chaseX = dragX > cur.x ? dragX - 10 : dragX + 10;
+        walkTo(chaseX, dragY, () => {
+          setFacing(dragX >= chaseX ? 'right' : 'left');
+          executeItemInteraction(item, 'player');
         });
         return 'chasing';
       }
     },
-    [clearActionTimer, isHealthy, reactToToy, walkTo]
+    [clearActionTimer, executeItemInteraction, isHealthy, walkTo]
   );
 
-  const finishToyDrag = useCallback(() => {
+  const finishItemDragTease = useCallback(() => {
     if (activityRef.current === 'TOY_EXCITED') {
       clearActionTimer();
       actionTimeoutRef.current = window.setTimeout(() => {
         setActivity('IDLE_1');
+        setActiveInteractInstanceId(null);
       }, 1500);
     }
   }, [clearActionTimer]);
 
   const patPet = useCallback(() => {
     clearActionTimer();
+    setActiveInteractInstanceId(null);
     targetRef.current = null;
     const now = Date.now();
     const nextCombo = now - lastPatAtRef.current < 3000 ? patCombo + 1 : 1;
@@ -345,6 +437,7 @@ export function usePetBehavior({
 
   const startRubbing = useCallback(() => {
     clearActionTimer();
+    setActiveInteractInstanceId(null);
     targetRef.current = null;
     setActivity('RUBBING');
   }, [clearActionTimer]);
@@ -361,6 +454,7 @@ export function usePetBehavior({
 
   const pickUpPet = useCallback(() => {
     clearActionTimer();
+    setActiveInteractInstanceId(null);
     targetRef.current = null;
     setActivity('PICKED_UP');
   }, [clearActionTimer]);
@@ -368,7 +462,7 @@ export function usePetBehavior({
   const movePickedPet = useCallback((x: number, y: number) => {
     const clamped = {
       x: Math.max(14, Math.min(86, x)),
-      y: Math.max(8, Math.min(48, y)),
+      y: Math.max(6, Math.min(46, y)),
     };
     posRef.current = clamped;
     setPos(clamped);
@@ -376,7 +470,7 @@ export function usePetBehavior({
 
   const dropPetAt = useCallback(
     (x: number, y: number) => {
-      const landed = clampFloorPos(x, y);
+      const landed = clampFloorCoord(x, y);
       posRef.current = landed;
       setPos(landed);
       setActivity('IDLE_2');
@@ -390,6 +484,7 @@ export function usePetBehavior({
 
   const triggerCelebrate = useCallback(() => {
     clearActionTimer();
+    setActiveInteractInstanceId(null);
     targetRef.current = null;
     setActivity('CELEBRATING');
     actionTimeoutRef.current = window.setTimeout(() => {
@@ -399,35 +494,53 @@ export function usePetBehavior({
 
   const triggerWalkNow = useCallback(() => {
     const destX = posRef.current.x > 50 ? 24 : 76;
-    const destY = 10 + Math.random() * 8;
+    const destY = 9 + Math.random() * 12;
     walkTo(destX, destY);
   }, [walkTo]);
 
-  // Resolve current sprite image URL based on state + activity + walkFrame
-  const currentSpriteUrl = useMemo(() => {
+  // Resolve current sprite image URL + consistent visual body scale compensation
+  const { currentSpriteUrl, poseScaleFix } = useMemo(() => {
     const anims = petMeta.animations?.[overallState];
     if (!anims) {
-      return petMeta.sprites[overallState];
+      return { currentSpriteUrl: petMeta.sprites[overallState], poseScaleFix: 1 };
     }
 
     if (activity === 'TOY_EXCITED' && isHealthy && petMeta.toyExcitedSprite) {
-      return petMeta.toyExcitedSprite;
+      return { currentSpriteUrl: petMeta.toyExcitedSprite, poseScaleFix: 1.04 };
     }
     if (activity === 'WALKING') {
-      return walkFrame === 0 ? anims.walk1 : anims.walk2;
+      // Side-profile sprites are wider horizontally; +12% compensation keeps head/body height visually identical!
+      return {
+        currentSpriteUrl: walkFrame === 0 ? anims.walk1 : anims.walk2,
+        poseScaleFix: 1.12,
+      };
     }
     if (
       activity === 'IDLE_2' ||
       activity === 'RUBBING' ||
-      activity === 'TOY_DECLINE'
+      activity === 'TOY_DECLINE' ||
+      activity === 'FACILITY_USE'
     ) {
-      return anims.idle2;
+      const lyingWide =
+        overallState === 'BLOATED' && speciesId === 'fitness_dog';
+      return {
+        currentSpriteUrl: anims.idle2,
+        poseScaleFix: lyingWide ? 1.08 : 1.0,
+      };
     }
     if (activity === 'CELEBRATING') {
-      return petMeta.animations?.RADIANT.idle1 ?? anims.idle1;
+      return {
+        currentSpriteUrl: petMeta.animations?.RADIANT.idle1 ?? anims.idle1,
+        poseScaleFix: 1.04,
+      };
     }
-    return anims.idle1;
-  }, [activity, isHealthy, overallState, petMeta, walkFrame]);
+    // Primary idle1: lying fatigued poses are wider horizontally -> +10% keeps head size uniform
+    const isLyingIdle1 = overallState === 'FATIGUED';
+    return {
+      currentSpriteUrl: anims.idle1,
+      poseScaleFix: isLyingIdle1 ? 1.1 : 1.0,
+    };
+  }, [activity, isHealthy, overallState, petMeta, speciesId, walkFrame]);
 
   return {
     activity,
@@ -435,11 +548,13 @@ export function usePetBehavior({
     facing,
     walkFrame,
     patCombo,
+    activeInteractInstanceId,
     currentSpriteUrl,
+    poseScaleFix,
     callPetTo,
-    teaseWithToy,
-    onToyDragMove,
-    finishToyDrag,
+    interactWithItem,
+    onItemDragTease,
+    finishItemDragTease,
     patPet,
     startRubbing,
     stopRubbing,

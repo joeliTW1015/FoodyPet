@@ -3,7 +3,6 @@ import {
   Home,
   Sparkles,
   ShoppingBag,
-  BookOpen,
   Settings,
   Camera,
   Droplets,
@@ -45,12 +44,10 @@ export default function App() {
   const fabLongPressTimerRef = useRef<number | null>(null);
   const fabDidLongPressRef = useRef(false);
 
-  // Sync audio settings with SoundManager
   useEffect(() => {
     soundManager.syncSettings(audioSettings);
   }, [audioSettings]);
 
-  // Unlock audio on first user interaction anywhere
   useEffect(() => {
     const unlock = () => {
       soundManager.unlockAndStartBgm();
@@ -60,7 +57,6 @@ export default function App() {
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
-  // Settle elapsed time on mount & visibility return, plus support /?action=camera shortcut
   useEffect(() => {
     if (!hasCompletedOnboarding) return;
     settleNow();
@@ -115,7 +111,7 @@ export default function App() {
     const res = feedMeal({
       analysis: {
         ...waterPreset,
-        foodName: '冰涼白開水（快捷打卡）',
+        foodName: '冰涼白開水',
         petReactionText: '咕嚕咕嚕～馬上補水好清爽，精神都來了！',
       },
       portionMultiplier: 1,
@@ -181,15 +177,22 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center bg-[#F3E9DD] sm:py-4">
-      {/* Mobile-first Portrait Shell */}
-      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-[#FDF8F2] sm:h-[min(860px,94dvh)] sm:rounded-[2.5rem] sm:border-[6px] sm:border-white sm:shadow-2xl">
+    <div className="flex min-h-dvh w-full items-center justify-center bg-[#EFE3D1] sm:py-4">
+      {/* Mobile-first Storybook Portrait Shell */}
+      <div className="storybook-paper relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden sm:h-[min(860px,94dvh)] sm:rounded-[2.4rem] sm:border-[5px] sm:border-[#FFFDF7] sm:shadow-2xl">
         {/* Main Content Viewport */}
         <main className="relative flex-1 overflow-hidden">
-          {activeTab === 'HOME' && <PetRoomCanvas />}
+          {activeTab === 'HOME' && (
+            <PetRoomCanvas
+              onOpenDiary={() => setActiveTab('DIARY')}
+              mealCount={mealLogs.length}
+            />
+          )}
           {activeTab === 'PETS' && <PetWardrobeView />}
           {activeTab === 'SHOP' && <ShopView />}
-          {activeTab === 'DIARY' && <MealDiaryView />}
+          {activeTab === 'DIARY' && (
+            <MealDiaryView onBackHome={() => setActiveTab('HOME')} />
+          )}
           {activeTab === 'SETTINGS' && <CoopAndSettingsView />}
         </main>
 
@@ -197,56 +200,56 @@ export default function App() {
         {fabMenuOpen && (
           <div
             data-testid="fab-quick-menu"
-            className="absolute inset-0 z-30 flex items-end justify-center bg-[#3A2D24]/25 pb-24 backdrop-blur-[1px]"
+            className="absolute inset-0 z-30 flex items-end justify-center bg-[#423022]/25 pb-24 backdrop-blur-[1px]"
             onClick={() => setFabMenuOpen(false)}
           >
             <div
-              className="flex flex-col items-center gap-2.5 rounded-3xl border border-[#EFE2D3] bg-white/95 p-3.5 shadow-xl"
+              className="storybook-card flex flex-col items-center gap-2.5 rounded-3xl p-3.5"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="text-[11px] font-extrabold text-[#8E7A6B]">
-                ⚡ 長按快捷打卡
+              <div className="text-[11px] font-black text-[#8C7564]">
+                ✨ 快速打卡
               </div>
               <div className="flex gap-2">
                 <button
                   type="button"
                   data-testid="quick-water-btn"
                   onClick={handleQuickLogWater}
-                  className="flex flex-col items-center gap-1 rounded-2xl bg-[#EAF5FB] px-3.5 py-2.5 text-xs font-extrabold text-[#3B82AD] transition hover:bg-[#D8EEF9] active:scale-95"
+                  className="storybook-btn flex flex-col items-center gap-1 rounded-2xl border-[#A8D1EA] bg-[#EAF5FB] px-3.5 py-2.5 text-xs font-black text-[#3B82AD]"
                 >
                   <Droplets className="h-5 w-5" />
-                  <span>一鍵喝水</span>
+                  <span>喝一杯水</span>
                   <span className="text-[10px] font-bold">清爽 +18</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenCamera}
-                  className="flex flex-col items-center gap-1 rounded-2xl bg-[#FFF2E6] px-3.5 py-2.5 text-xs font-extrabold text-[#C86E38] transition hover:bg-[#FFE4CC] active:scale-95"
+                  className="storybook-btn flex flex-col items-center gap-1 rounded-2xl border-[#ECC09A] bg-[#FFF2E6] px-3.5 py-2.5 text-xs font-black text-[#C86E38]"
                 >
                   <Camera className="h-5 w-5" />
-                  <span>拍照餵食</span>
-                  <span className="text-[10px] font-bold">完整辨識</span>
+                  <span>拍照記錄</span>
+                  <span className="text-[10px] font-bold">打開相機</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleQuickLogSalad}
-                  className="flex flex-col items-center gap-1 rounded-2xl bg-[#E9F7EF] px-3.5 py-2.5 text-xs font-extrabold text-[#35805B] transition hover:bg-[#D5F0E1] active:scale-95"
+                  className="storybook-btn flex flex-col items-center gap-1 rounded-2xl border-[#AAD9BE] bg-[#EAF8EE] px-3.5 py-2.5 text-xs font-black text-[#2F7854]"
                 >
                   <Utensils className="h-5 w-5" />
-                  <span>健康試吃</span>
-                  <span className="text-[10px] font-bold">鮮蔬雞胸</span>
+                  <span>鮮蔬沙拉</span>
+                  <span className="text-[10px] font-bold">快速試吃</span>
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* Bottom Navigation Bar + Center Prominent Camera FAB */}
-        <nav className="relative z-30 border-t border-[#EFE2D3] bg-white/95 px-2 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] backdrop-blur-md">
+        {/* Clean Storybook Bottom Navigation (ZERO floating overlaps!) */}
+        <nav className="relative z-30 border-t-2 border-[#E7D7C5] bg-[#FFFDF8] px-2 pt-1.5 pb-[max(0.55rem,env(safe-area-inset-bottom))]">
           <div className="grid grid-cols-5 items-end">
             <NavButton
               label="小屋"
-              active={activeTab === 'HOME'}
+              active={activeTab === 'HOME' || activeTab === 'DIARY'}
               onClick={() => {
                 soundManager.playSfx('tap');
                 setActiveTab('HOME');
@@ -263,7 +266,7 @@ export default function App() {
               icon={<Sparkles className="h-5 w-5" />}
             />
 
-            {/* Center Prominent FAB (tap = camera sheet, long-press = quick water/meal menu) */}
+            {/* Center Prominent Storybook Camera FAB */}
             <div className="flex flex-col items-center">
               <button
                 type="button"
@@ -274,13 +277,13 @@ export default function App() {
                 onPointerCancel={handleFabPointerUpOrCancel}
                 onContextMenu={(e) => e.preventDefault()}
                 onClick={handleFabClick}
-                aria-label="一鍵拍照餵食（長按開啟快捷選單）"
-                className="touch-interactive -mt-7 flex h-15 w-15 items-center justify-center rounded-full border-4 border-[#FDF8F2] bg-gradient-to-tr from-[#E58A54] to-[#F3AE6B] text-white shadow-lg shadow-[#E58A54]/40 transition hover:scale-105 active:scale-95"
+                aria-label="拍照餵食"
+                className="touch-interactive -mt-6 flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-[#FFFDF8] bg-gradient-to-b from-[#F2A66D] to-[#E07F45] text-white shadow-[0_4px_0_#C46A34] transition active:translate-y-0.5 active:shadow-[0_1px_0_#C46A34]"
               >
-                <Camera className="h-7 w-7" />
+                <Camera className="h-6 w-6" />
               </button>
-              <span className="mt-0.5 text-[10px] font-extrabold text-[#C86E38]">
-                拍照/長按
+              <span className="mt-1 text-[10px] font-black text-[#C46A34]">
+                餵食
               </span>
             </div>
 
@@ -295,41 +298,16 @@ export default function App() {
             />
             <NavButton
               label="共養/設定"
-              active={activeTab === 'SETTINGS' || activeTab === 'DIARY'}
+              active={activeTab === 'SETTINGS'}
               onClick={() => {
                 soundManager.playSfx('tap');
-                setActiveTab(activeTab === 'SETTINGS' ? 'DIARY' : 'SETTINGS');
+                setActiveTab('SETTINGS');
               }}
-              icon={
-                activeTab === 'DIARY' ? (
-                  <BookOpen className="h-5 w-5" />
-                ) : (
-                  <Settings className="h-5 w-5" />
-                )
-              }
+              icon={<Settings className="h-5 w-5" />}
             />
           </div>
-
-          {/* Quick Diary Pill Floating Above Nav */}
-          <button
-            type="button"
-            data-testid="open-diary-btn"
-            onClick={() => {
-              soundManager.playSfx('tap');
-              setActiveTab(activeTab === 'DIARY' ? 'HOME' : 'DIARY');
-            }}
-            className={`absolute -top-11 right-3 inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-extrabold shadow-sm backdrop-blur-sm transition ${
-              activeTab === 'DIARY'
-                ? 'border-[#E58A54] bg-[#E58A54] text-white'
-                : 'border-white/90 bg-white/90 text-[#6E5C4F] hover:bg-white'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            <span>日記 ({mealLogs.length})</span>
-          </button>
         </nav>
 
-        {/* Modals & Sheets */}
         <FeedMealSheet
           open={feedSheetOpen}
           onClose={() => setFeedSheetOpen(false)}
@@ -364,11 +342,11 @@ function NavButton({
       type="button"
       onClick={onClick}
       className={`flex flex-col items-center gap-0.5 py-1 transition ${
-        active ? 'text-[#E58A54]' : 'text-[#9E8B7D] hover:text-[#6E5C4F]'
+        active ? 'text-[#D67842]' : 'text-[#A08B7A] hover:text-[#6E594A]'
       }`}
     >
       {icon}
-      <span className="text-[10px] font-extrabold">{label}</span>
+      <span className="text-[10px] font-black">{label}</span>
     </button>
   );
 }

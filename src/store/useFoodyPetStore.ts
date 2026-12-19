@@ -12,6 +12,7 @@ import {
   settleTimePassage,
 } from '../engine/petEngine';
 import { clearAllMealPhotos } from '../lib/photoDb';
+import { findNonOverlappingSpot } from '../lib/roomLayout';
 import type {
   AudioSettings,
   DietaryGoal,
@@ -22,6 +23,7 @@ import type {
   NotificationSettings,
   PetRoomState,
   PetSpeciesId,
+  PlacedRoomItem,
   UserProfile,
 } from '../types/models';
 
@@ -38,6 +40,17 @@ export interface ActiveFeedBanner {
   unlockedPanda: boolean;
   buffLabel: string | null;
   isJunk: boolean;
+}
+
+const LEGACY_ITEM_ID_MAP: Record<string, string> = {
+  toy_cat_tree: 'fac_cat_tree',
+  toy_water_fountain: 'fac_water_fountain',
+  toy_yoga_mat: 'fac_yoga_mat',
+  toy_dumbbell: 'fac_dumbbell',
+};
+
+function normalizeItemId(id: string): string {
+  return LEGACY_ITEM_ID_MAP[id] ?? id;
 }
 
 interface FoodyPetState {
@@ -87,7 +100,9 @@ interface FoodyPetState {
   unlockPet: (speciesId: PetSpeciesId) => boolean;
   buyDeco: (decoId: string) => boolean;
   equipDeco: (decoId: string) => void;
-  setDecoPosition: (slot: 'FLOOR' | 'TOY', x: number, y: number) => void;
+  placeItemInRoom: (itemId: string) => boolean;
+  removeItemFromRoom: (itemIdOrInstanceId: string) => void;
+  movePlacedItem: (instanceId: string, x: number, y: number) => void;
   claimChestReward: () => number;
 
   // Co-op Simulator
@@ -105,7 +120,9 @@ interface FoodyPetState {
     ticksSettled: number;
   };
   devAddCoins: (amount: number) => void;
-  devSetStats: (stats: Partial<{ vitality: number; muscle: number; purity: number }>) => void;
+  devSetStats: (
+    stats: Partial<{ vitality: number; muscle: number; purity: number }>
+  ) => void;
   resetAllData: () => void;
 }
 
@@ -119,7 +136,9 @@ function todayDateStr(now = Date.now()): string {
 
 function getEnvApiKey(): string {
   try {
-    return (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim() ?? '';
+    return (
+      (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim() ?? ''
+    );
   } catch {
     return '';
   }
@@ -160,6 +179,15 @@ function createInitialData() {
     lastFeedDate: todayDateStr(now),
   };
 
+  const initialPlaced: PlacedRoomItem[] = [
+    {
+      instanceId: 'inst-floor_woven_rug',
+      itemId: 'floor_woven_rug',
+      x: 50,
+      y: 8,
+    },
+  ];
+
   const room: PetRoomState = {
     roomId: 'room-local-main',
     mode: 'SOLO',
@@ -169,10 +197,7 @@ function createInitialData() {
       { slot: 'WALL', decoId: 'wall_sunny_cream' },
       { slot: 'FLOOR', decoId: 'floor_woven_rug' },
     ],
-    decoPositions: {
-      FLOOR: { x: 50, y: 4 },
-      TOY: { x: 82, y: 12 },
-    },
+    placedItems: initialPlaced,
     members: recalc.members,
     aggregatedStats: recalc.aggregatedStats,
     lastRewardSettledAt: now,
@@ -191,7 +216,7 @@ function createInitialData() {
     audioSettings: {
       bgmEnabled: true,
       sfxEnabled: true,
-      bgmVolume: 0.28,
+      bgmVolume: 0.32,
     } as AudioSettings,
     notificationSettings: {
       enabled: false,
@@ -244,8 +269,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
           dietaryGoals.length > 0 ? dietaryGoals : ['VEGGIE'];
         const starterPet = pickStarterPet(goals);
         const cleanName = displayName.trim() || '我';
-        const cleanPetName =
-          petName.trim() || PET_CATALOG[starterPet].nameZh;
+        const cleanPetName = petName.trim() || PET_CATALOG[starterPet].nameZh;
 
         const me: MemberSubPool = {
           uid: 'user-me',
@@ -272,7 +296,11 @@ export const useFoodyPetStore = create<FoodyPetState>()(
             frequencyTier,
             dietaryGoals: goals,
             unlockedPets: Array.from(
-              new Set([...state.userProfile.unlockedPets, 'veggie_cat', 'fitness_dog'])
+              new Set([
+                ...state.userProfile.unlockedPets,
+                'veggie_cat',
+                'fitness_dog',
+              ])
             ),
           },
           room: {
@@ -283,7 +311,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
             aggregatedStats: recalc.aggregatedStats,
             lastRewardSettledAt: now,
           },
-          lastSpeechText: `嗨 ${cleanName}！我是${cleanPetName}，點擊下方相機拍一張餐點餵我吧！`,
+          lastSpeechText: `嗨 ${cleanName}！我是${cleanPetName}，一起享受今天的每一餐吧～`,
         }));
 
         return starterPet;
@@ -316,7 +344,6 @@ export const useFoodyPetStore = create<FoodyPetState>()(
         isDemoMode,
       }) => {
         const now = Date.now();
-        // Settle pending time passage first
         const stateBefore = get();
         const settled = settleTimePassage(stateBefore.room, now).room;
 
@@ -426,7 +453,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
             activePetSpecies: speciesId,
             petName: catalogPet.nameZh,
           },
-          lastSpeechText: `換我「${catalogPet.nameZh}」來陪你啦！狀態與等級都完整繼承喔～`,
+          lastSpeechText: `嗨～今天換我「${catalogPet.nameZh}」陪你一起吃飯喔！`,
         });
       },
 
@@ -452,60 +479,154 @@ export const useFoodyPetStore = create<FoodyPetState>()(
         return true;
       },
 
-      buyDeco: (decoId) => {
+      buyDeco: (rawId) => {
+        const decoId = normalizeItemId(rawId);
         const state = get();
         const item = DECO_CATALOG[decoId];
         if (!item) return false;
-        if (state.userProfile.unlockedDecos.includes(decoId)) return true;
+        if (state.userProfile.unlockedDecos.includes(decoId)) {
+          get().placeItemInRoom(decoId);
+          return true;
+        }
         if (state.userProfile.coins < item.price) return false;
 
-        // Auto-equip immediately on purchase for instant gratification
-        const filtered = state.room.equippedDecos.filter(
-          (d) => d.slot !== item.slot
-        );
+        const nextUnlocked = [...state.userProfile.unlockedDecos, decoId];
+
+        if (item.layer === 'WALL') {
+          const filtered = state.room.equippedDecos.filter(
+            (d) => d.slot !== 'WALL'
+          );
+          set({
+            userProfile: {
+              ...state.userProfile,
+              coins: state.userProfile.coins - item.price,
+              unlockedDecos: nextUnlocked,
+            },
+            room: {
+              ...state.room,
+              equippedDecos: [...filtered, { slot: 'WALL', decoId }],
+            },
+            lastSpeechText: `換上了「${item.nameZh}」，房間煥然一新！`,
+          });
+          return true;
+        }
+
+        // Standing or Rug item: add directly to multi-item placedItems at a non-overlapping spot!
+        const currentPlaced = state.room.placedItems ?? [];
+        const spot = findNonOverlappingSpot(decoId, currentPlaced);
+        const newPlaced: PlacedRoomItem = {
+          instanceId: `inst-${decoId}`,
+          itemId: decoId,
+          x: spot.x,
+          y: spot.y,
+        };
+
         set({
           userProfile: {
             ...state.userProfile,
             coins: state.userProfile.coins - item.price,
-            unlockedDecos: [...state.userProfile.unlockedDecos, decoId],
+            unlockedDecos: nextUnlocked,
           },
           room: {
             ...state.room,
-            equippedDecos: [...filtered, { slot: item.slot, decoId }],
+            placedItems: [
+              ...currentPlaced.filter((p) => p.itemId !== decoId),
+              newPlaced,
+            ],
           },
-          lastSpeechText: `哇～新入手了「${item.nameZh}」，房間變得更溫馨啦！`,
+          lastSpeechText: `把「${item.nameZh}」擺進小屋啦，快來看看！`,
         });
         return true;
       },
 
-      equipDeco: (decoId) => {
+      equipDeco: (rawId) => {
+        const decoId = normalizeItemId(rawId);
         const state = get();
         const item = DECO_CATALOG[decoId];
         if (!item || !state.userProfile.unlockedDecos.includes(decoId)) return;
 
-        const filtered = state.room.equippedDecos.filter(
-          (d) => d.slot !== item.slot
+        if (item.layer === 'WALL') {
+          const filtered = state.room.equippedDecos.filter(
+            (d) => d.slot !== 'WALL'
+          );
+          set({
+            room: {
+              ...state.room,
+              equippedDecos: [...filtered, { slot: 'WALL', decoId }],
+            },
+          });
+        } else {
+          get().placeItemInRoom(decoId);
+        }
+      },
+
+      placeItemInRoom: (rawId) => {
+        const itemId = normalizeItemId(rawId);
+        const state = get();
+        const item = DECO_CATALOG[itemId];
+        if (
+          !item ||
+          item.layer === 'WALL' ||
+          !state.userProfile.unlockedDecos.includes(itemId)
+        ) {
+          return false;
+        }
+        const current = state.room.placedItems ?? [];
+        if (current.some((p) => p.itemId === itemId)) return true;
+
+        const spot = findNonOverlappingSpot(itemId, current);
+        const placed: PlacedRoomItem = {
+          instanceId: `inst-${itemId}`,
+          itemId,
+          x: spot.x,
+          y: spot.y,
+        };
+        set({
+          room: {
+            ...state.room,
+            placedItems: [...current, placed],
+          },
+          lastSpeechText: `在小屋裡擺好了「${item.nameZh}」！`,
+        });
+        return true;
+      },
+
+      removeItemFromRoom: (itemIdOrInstanceId) => {
+        const state = get();
+        const current = state.room.placedItems ?? [];
+        const next = current.filter(
+          (p) =>
+            p.instanceId !== itemIdOrInstanceId &&
+            p.itemId !== itemIdOrInstanceId
         );
         set({
           room: {
             ...state.room,
-            equippedDecos: [...filtered, { slot: item.slot, decoId }],
+            placedItems: next,
           },
         });
       },
 
-      setDecoPosition: (slot, x, y) => {
+      movePlacedItem: (instanceId, x, y) => {
         const state = get();
+        const current = state.room.placedItems ?? [];
+        const target = current.find((p) => p.instanceId === instanceId);
+        if (!target) return;
+
+        const safeSpot = findNonOverlappingSpot(
+          target.itemId,
+          current,
+          { x, y },
+          instanceId
+        );
         set({
           room: {
             ...state.room,
-            decoPositions: {
-              ...(state.room.decoPositions ?? {}),
-              [slot]: {
-                x: Math.max(12, Math.min(88, Math.round(x * 10) / 10)),
-                y: Math.max(2, Math.min(28, Math.round(y * 10) / 10)),
-              },
-            },
+            placedItems: current.map((p) =>
+              p.instanceId === instanceId
+                ? { ...p, x: safeSpot.x, y: safeSpot.y }
+                : p
+            ),
           },
         });
       },
@@ -524,7 +645,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
             ...state.room,
             pendingChestCoins: 0,
           },
-          lastSpeechText: `打開療癒寶箱！獲得 +${pending} 食光幣，謝謝你好好照顧我～`,
+          lastSpeechText: `打開小屋寶箱，領到了 +${pending} 食光幣！`,
         });
         return pending;
       },
@@ -537,7 +658,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
         const uid = `sim-${now}-${Math.random().toString(36).slice(2, 5)}`;
         const teammate: MemberSubPool = {
           uid,
-          displayName: name.trim() || `模擬隊友 ${currentCount}`,
+          displayName: name.trim() || `好夥伴 ${currentCount}`,
           frequencyTier: tier,
           weight: 0,
           vitality: 65,
@@ -557,7 +678,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
             members: recalc.members,
             aggregatedStats: recalc.aggregatedStats,
           },
-          lastSpeechText: `${teammate.displayName} 加入共養房間啦！一起把寵物照顧得閃亮亮～`,
+          lastSpeechText: `${teammate.displayName} 加入小屋一起照顧寵物啦！`,
         });
       },
 
@@ -598,8 +719,8 @@ export const useFoodyPetStore = create<FoodyPetState>()(
           room: nextRoom,
           lastSpeechText:
             type === 'healthy'
-              ? `${mate.displayName} 餵了均衡健康餐！團隊加油溢出幫大家各回復 +3！`
-              : `${mate.displayName} 剛剛誠實記錄了炸物點心，大家一起多喝水恢復清爽吧～`,
+              ? `${mate.displayName} 分享了美味健康餐，大家一起元氣滿滿！`
+              : `${mate.displayName} 記錄了一頓點心，記得一起多喝水喔～`,
         });
       },
 
@@ -615,7 +736,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
             members: recalc.members,
             aggregatedStats: recalc.aggregatedStats,
           },
-          lastSpeechText: '已無損切換回單人模式！你的個人數值、等級與圖鑑都 100% 保留喔。',
+          lastSpeechText: '回到自己的小窩囉，所有回憶與寶物都好好留著呢！',
         });
       },
 
@@ -636,7 +757,6 @@ export const useFoodyPetStore = create<FoodyPetState>()(
           },
         };
         const json = JSON.stringify(payload);
-        // UTF-8 safe base64
         const bytes = new TextEncoder().encode(json);
         let bin = '';
         bytes.forEach((b) => {
@@ -656,14 +776,13 @@ export const useFoodyPetStore = create<FoodyPetState>()(
             member?: Partial<MemberSubPool>;
           };
           if (parsed.app !== 'FoodyPet' || !parsed.member?.displayName) {
-            return { ok: false, message: '無效的 FoodyPet 同步碼格式' };
+            return { ok: false, message: '邀請碼格式似乎不太對喔' };
           }
           const state = get();
           if (Object.keys(state.room.members).length >= 4) {
-            return { ok: false, message: '共養房間最多容納 4 位成員' };
+            return { ok: false, message: '小屋最多容納 4 位共養夥伴' };
           }
-          const uid =
-            parsed.member.uid || `peer-${Date.now().toString(36)}`;
+          const uid = parsed.member.uid || `peer-${Date.now().toString(36)}`;
           const imported: MemberSubPool = {
             uid,
             displayName: parsed.member.displayName,
@@ -689,10 +808,10 @@ export const useFoodyPetStore = create<FoodyPetState>()(
           });
           return {
             ok: true,
-            message: `成功匯入隊友「${imported.displayName}」並開始協同共養！`,
+            message: `歡迎「${imported.displayName}」入住共養小屋！`,
           };
         } catch {
-          return { ok: false, message: '同步碼解析失敗，請確認是否完整複製' };
+          return { ok: false, message: '無法讀取邀請碼，請確認是否複製完整' };
         }
       },
 
@@ -708,7 +827,6 @@ export const useFoodyPetStore = create<FoodyPetState>()(
       advanceTimeHours: (hours) => {
         const state = get();
         const msDelta = hours * 3600_000;
-        // Shift historical timestamps backwards so settleTimePassage(room, now) accurately simulates +hours
         const shiftedMembers: Record<string, MemberSubPool> = {};
         for (const [uid, m] of Object.entries(state.room.members)) {
           shiftedMembers[uid] = {
@@ -729,8 +847,8 @@ export const useFoodyPetStore = create<FoodyPetState>()(
           room: settled.room,
           lastSpeechText:
             settled.earnedChestCoins > 0
-              ? `時間快轉了 ${hours} 小時！寶箱新產出了 +${settled.earnedChestCoins} 食光幣，快點去領取吧～`
-              : `時間快轉了 ${hours} 小時！來看看寵物目前的能量變化吧。`,
+              ? `過了 ${hours} 小時，小屋寶箱多了 +${settled.earnedChestCoins} 食光幣喔！`
+              : `過了 ${hours} 小時，來看看我現在的心情吧！`,
         });
 
         return {
@@ -787,10 +905,52 @@ export const useFoodyPetStore = create<FoodyPetState>()(
       name: 'foodypet-store-v1',
       onRehydrateStorage: () => (state) => {
         if (!state) return;
+        // Fallback if persisted pet is coming soon
         const currentSpecies = state.room?.activePetSpecies;
         if (currentSpecies && PET_CATALOG[currentSpecies]?.comingSoon) {
           state.room.activePetSpecies = 'veggie_cat';
           state.room.petName = PET_CATALOG.veggie_cat.nameZh;
+        }
+        // Migrate legacy unlocked item IDs
+        if (state.userProfile?.unlockedDecos) {
+          state.userProfile.unlockedDecos = Array.from(
+            new Set(state.userProfile.unlockedDecos.map(normalizeItemId))
+          );
+        }
+        // Migrate legacy single-slot equippedDecos to multi-item placedItems
+        if (state.room && !state.room.placedItems) {
+          const migrated: PlacedRoomItem[] = [];
+          for (const d of state.room.equippedDecos ?? []) {
+            if (d.slot === 'WALL') continue;
+            const normId = normalizeItemId(d.decoId);
+            if (!DECO_CATALOG[normId]) continue;
+            const legacyPos =
+              d.slot === 'FLOOR'
+                ? state.room.decoPositions?.FLOOR
+                : d.slot === 'TOY'
+                ? state.room.decoPositions?.TOY
+                : undefined;
+            const spot = findNonOverlappingSpot(normId, migrated, legacyPos);
+            migrated.push({
+              instanceId: `inst-${normId}`,
+              itemId: normId,
+              x: spot.x,
+              y: spot.y,
+            });
+          }
+          if (migrated.length === 0) {
+            migrated.push({
+              instanceId: 'inst-floor_woven_rug',
+              itemId: 'floor_woven_rug',
+              x: 50,
+              y: 8,
+            });
+          }
+          state.room.placedItems = migrated;
+        } else if (state.room?.placedItems) {
+          state.room.placedItems = state.room.placedItems
+            .map((p) => ({ ...p, itemId: normalizeItemId(p.itemId) }))
+            .filter((p) => Boolean(DECO_CATALOG[p.itemId]));
         }
       },
       partialize: (state) => ({

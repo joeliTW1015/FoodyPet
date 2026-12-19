@@ -10,15 +10,15 @@ export function PetWardrobeView() {
   const unlockPet = useFoodyPetStore((s) => s.unlockPet);
 
   return (
-    <div className="h-full overflow-y-auto px-4 pt-4 pb-24">
+    <div className="storybook-paper h-full overflow-y-auto px-4 pt-4 pb-24">
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h1 className="text-lg font-extrabold text-[#4A3B32]">寵物圖鑑</h1>
-          <p className="text-xs text-[#867467]">
-            隨時切換陪伴主寵，三維狀態、等級與房間佈置 100% 無損繼承！
+          <h1 className="text-lg font-black text-[#4E392C]">萌寵圖鑑</h1>
+          <p className="text-xs font-medium text-[#8C7564]">
+            隨時可以換不同夥伴陪伴，小屋佈置與狀態都會好好留著喔！
           </p>
         </div>
-        <div className="rounded-full border border-[#F5D89B] bg-[#FFF8E4] px-3 py-1 text-xs font-extrabold text-[#B87A14]">
+        <div className="rounded-full border-[1.5px] border-[#E8C984] bg-[#FFF7DF] px-3 py-1 text-xs font-black text-[#A36A0F]">
           🪙 {userProfile.coins}
         </div>
       </div>
@@ -39,17 +39,17 @@ export function PetWardrobeView() {
             <div
               key={pet.id}
               data-testid={`wardrobe-card-${pet.id}`}
-              className={`rounded-3xl border-2 bg-white p-4 shadow-xs transition-all ${
+              className={`storybook-card rounded-[1.5rem] p-4 transition ${
                 isActive
-                  ? 'border-[#E58A54] bg-[#FFFBF7]'
+                  ? 'border-[#E58A54] bg-[#FFFBF5]'
                   : isComingSoon
-                  ? 'border-[#EFE5DA] bg-[#FAF6F1]/90 opacity-85'
-                  : 'border-[#EFE2D3]'
+                  ? 'opacity-80'
+                  : ''
               }`}
             >
               <div className="flex items-center gap-3.5">
                 <div
-                  className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl"
+                  className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border border-[#ECE0D1]"
                   style={{ backgroundColor: pet.softBg }}
                 >
                   <img
@@ -60,7 +60,7 @@ export function PetWardrobeView() {
                     }`}
                   />
                   {!isUnlocked && (
-                    <div className="absolute right-1.5 bottom-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-[#867467] shadow-xs">
+                    <div className="absolute right-1.5 bottom-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/95 text-[#8C7564] shadow-xs">
                       <Lock className="h-3.5 w-3.5" />
                     </div>
                   )}
@@ -68,42 +68,31 @@ export function PetWardrobeView() {
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h2 className="text-base font-extrabold text-[#4A3B32]">
+                    <h2 className="text-base font-black text-[#4E392C]">
                       {pet.nameZh}
                     </h2>
-                    <span className="text-[11px] font-semibold text-[#9E8B7D]">
-                      {pet.nameEn}
-                    </span>
                     {isComingSoon && (
                       <span
                         data-testid={`coming-soon-badge-${pet.id}`}
-                        className="rounded-full bg-[#EFE5DA] px-2 py-0.5 text-[10px] font-extrabold text-[#867467]"
+                        className="rounded-full bg-[#EFE5D8] px-2 py-0.5 text-[10px] font-black text-[#8C7564]"
                       >
                         Coming Soon
                       </span>
                     )}
                   </div>
-                  <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#FFF4E5] px-2.5 py-0.5 text-[11px] font-extrabold text-[#C46E35]">
+                  <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#FFF4E5] px-2.5 py-0.5 text-[11px] font-black text-[#C46E35]">
                     <Sparkles className="h-3 w-3" />
                     {pet.buffTitle}
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#7A6B60]">
-                    {isComingSoon
-                      ? '專屬走路與互動動畫繪製籌備中，敬請期待！'
-                      : pet.buffDescription}
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#7C6555]">
+                    {pet.description}
                   </p>
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center justify-between border-t border-[#F4EAE0] pt-3">
-                <span className="text-[11px] font-semibold text-[#8E7A6B]">
-                  {isComingSoon
-                    ? '即將登場的新夥伴'
-                    : pet.unlockLevel
-                    ? `Lv.${pet.unlockLevel} 成就免費解鎖，或商店購買`
-                    : pet.price === 0
-                    ? '新手免費初始夥伴（含完整動態）'
-                    : '食光幣解鎖專屬夥伴'}
+              <div className="mt-3 flex items-center justify-between border-t-2 border-dashed border-[#EFE3D5] pt-3">
+                <span className="text-[11px] font-bold text-[#947E6E]">
+                  {isComingSoon ? '正在前來小屋的路上…' : pet.tagline}
                 </span>
 
                 {isComingSoon ? (
@@ -111,12 +100,12 @@ export function PetWardrobeView() {
                     type="button"
                     disabled
                     data-testid={`coming-soon-btn-${pet.id}`}
-                    className="rounded-full bg-[#E6DDD3] px-3.5 py-1.5 text-xs font-extrabold text-[#8E7A6B]"
+                    className="rounded-full bg-[#E6DDD1] px-3.5 py-1.5 text-xs font-black text-[#8E7A6B]"
                   >
                     即將登場
                   </button>
                 ) : isActive ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#E9F7EF] px-3.5 py-1.5 text-xs font-extrabold text-[#35805B]">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF8EE] px-3.5 py-1.5 text-xs font-black text-[#2F7854]">
                     <Check className="h-3.5 w-3.5" />
                     陪伴中
                   </span>
@@ -128,9 +117,9 @@ export function PetWardrobeView() {
                       soundManager.playSfx('petPat');
                       switchActivePet(pet.id);
                     }}
-                    className="rounded-full bg-[#E58A54] px-4 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#D77B45] active:scale-95"
+                    className="storybook-btn rounded-full border-[#C46A34] bg-[#E58A54] px-4 py-1.5 text-xs font-black text-white"
                   >
-                    切換陪伴
+                    換牠陪伴
                   </button>
                 ) : (
                   <button
@@ -143,10 +132,10 @@ export function PetWardrobeView() {
                         switchActivePet(pet.id);
                       }
                     }}
-                    className="rounded-full bg-[#5BA98B] px-4 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#4B9679] disabled:bg-[#D8CCC0] disabled:text-white"
+                    className="storybook-btn rounded-full border-[#468B6E] bg-[#5BA98B] px-4 py-1.5 text-xs font-black text-white disabled:border-[#C5B8AB] disabled:bg-[#DDD1C6]"
                   >
                     {effectivePrice === 0
-                      ? '免費領取'
+                      ? '免費領養'
                       : `🪙 ${effectivePrice} 解鎖`}
                   </button>
                 )}

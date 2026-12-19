@@ -17,7 +17,7 @@ export type CategoryTag =
   | 'ULTRA_PROCESSED'
   | 'WATER_CLEAN';
 
-export type DecoSlot = 'WALL' | 'FLOOR' | 'TOY';
+export type DecoSlot = 'WALL' | 'FLOOR' | 'TOY' | 'FACILITY';
 
 export interface UserProfile {
   uid: string;
@@ -62,12 +62,20 @@ export interface RoomCoordinate {
   y: number; // percentage from bottom 0..100
 }
 
+export interface PlacedRoomItem {
+  instanceId: string;
+  itemId: string;
+  x: number; // floor percentage 12..88
+  y: number; // floor percentage from bottom 4..26
+}
+
 export interface PetRoomState {
   roomId: string;
   mode: 'SOLO' | 'COOP';
   activePetSpecies: PetSpeciesId;
   petName: string;
   equippedDecos: EquippedDeco[];
+  placedItems?: PlacedRoomItem[];
   decoPositions?: Partial<Record<'FLOOR' | 'TOY', RoomCoordinate>>;
   members: Record<string, MemberSubPool>;
   aggregatedStats: AggregatedStats;
