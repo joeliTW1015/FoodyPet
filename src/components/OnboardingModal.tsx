@@ -69,6 +69,7 @@ export function OnboardingModal({ onCompleteWithCamera }: OnboardingModalProps) 
   const [goals, setGoals] = useState<DietaryGoal[]>(['VEGGIE']);
   const [tier, setTier] = useState<FrequencyTier>('MEDIUM');
   const [displayName, setDisplayName] = useState('食光旅人');
+  const [petName, setPetName] = useState('');
 
   const starterId = pickStarterPet(goals);
   const starterPet = PET_CATALOG[starterId];
@@ -89,7 +90,7 @@ export function OnboardingModal({ onCompleteWithCamera }: OnboardingModalProps) 
     soundManager.playSfx('levelUp');
     completeOnboarding({
       displayName,
-      petName: starterPet.nameZh,
+      petName: petName.trim() || starterPet.nameZh,
       dietaryGoals: goals,
       frequencyTier: tier,
       apiKey: existingKey,
@@ -285,6 +286,24 @@ export function OnboardingModal({ onCompleteWithCamera }: OnboardingModalProps) 
                   src={starterPet.sprites.HEALTHY}
                   alt={starterPet.nameZh}
                   className="h-36 w-36 object-contain pet-sprite-shadow animate-pet-healthy"
+                />
+              </div>
+
+              <div className="mx-auto flex max-w-[280px] items-center gap-2">
+                <label
+                  htmlFor="onboarding-pet-name"
+                  className="shrink-0 text-xs font-black text-[#7C6555]"
+                >
+                  幫牠取個名字
+                </label>
+                <input
+                  id="onboarding-pet-name"
+                  type="text"
+                  value={petName}
+                  onChange={(e) => setPetName(e.target.value)}
+                  maxLength={12}
+                  placeholder={starterPet.nameZh}
+                  className="min-w-0 flex-1 rounded-xl border-2 border-[#E4D3C1] bg-[#FFFDF8] px-3 py-1.5 text-center text-sm font-bold text-[#4E392C] focus:border-[#E58A54] focus:outline-none"
                 />
               </div>
 

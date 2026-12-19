@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import { DEMO_MEAL_PRESETS } from './services/geminiService';
 import {
   findNonOverlappingSpot,
   getFloorDepthScale,
@@ -125,7 +126,7 @@ describe('FoodyPet v3 End-to-End Acceptance Criteria', () => {
     expect(srcFatigued).not.toContain('_toy_play.webp');
   });
 
-  it('verifies nutrition override lock, Coming Soon pets, long-press FAB water, and Co-op floor 25', async () => {
+  it('verifies nutrition override lock, playable pets, long-press FAB water, and Co-op floor 25', async () => {
     render(<App />);
     await finishOnboarding();
 
@@ -166,10 +167,11 @@ describe('FoodyPet v3 End-to-End Acceptance Criteria', () => {
       purityBefore
     );
 
-    // 3. Coming Soon in Wardrobe
+    // 3. Wardrobe: all 4 pets are playable and capybara / panda can be unlocked
     fireEvent.click(screen.getByText('圖鑑'));
-    expect(screen.getByTestId('coming-soon-badge-hydration_capybara')).toBeTruthy();
-    expect(screen.getByTestId('coming-soon-badge-balance_panda')).toBeTruthy();
+    expect(screen.getByTestId('unlock-pet-hydration_capybara')).toBeTruthy();
+    expect(screen.getByTestId('unlock-pet-balance_panda')).toBeTruthy();
+    expect(screen.queryByTestId('coming-soon-badge-hydration_capybara')).toBeNull();
 
     // 4. Co-op 48h decay floor 25
     fireEvent.click(screen.getByText('共養/設定'));
@@ -183,5 +185,46 @@ describe('FoodyPet v3 End-to-End Acceptance Criteria', () => {
       expect(m.muscle).toBeGreaterThanOrEqual(25);
       expect(m.purity).toBeGreaterThanOrEqual(25);
     }
+  });
+
+  it('unlocks and switches to capybara, renames the pet, and deletes a diary entry with confirmation', async () => {
+    render(<App />);
+    await finishOnboarding();
+
+    // Grant coins, unlock capybara in the wardrobe and switch to it
+    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
+    fireEvent.click(screen.getByTestId('quick-debug-coins-1000'));
+    fireEvent.click(screen.getByTestId('toggle-quick-debug'));
+    fireEvent.click(screen.getByText('圖鑑'));
+    fireEvent.click(screen.getByTestId('unlock-pet-hydration_capybara'));
+    expect(useFoodyPetStore.getState().room.activePetSpecies).toBe(
+      'hydration_capybara'
+    );
+
+    // Rename the pet in settings
+    fireEvent.click(screen.getByText('共養/設定'));
+    fireEvent.change(screen.getByTestId('pet-name-input'), {
+      target: { value: '橘子' },
+    });
+    fireEvent.click(screen.getByTestId('pet-name-save-btn'));
+    expect(useFoodyPetStore.getState().room.petName).toBe('橘子');
+
+    // Feed a meal, open diary and delete it with two-tap confirmation
+    act(() => {
+      useFoodyPetStore.getState().feedMeal({
+        analysis: DEMO_MEAL_PRESETS[0].result,
+        portionMultiplier: 1,
+        isDemoMode: true,
+      });
+    });
+    const entryId = useFoodyPetStore.getState().mealLogs[0].id;
+    fireEvent.click(screen.getByText('小屋'));
+    fireEvent.click(screen.getByTestId('open-diary-btn'));
+    expect(screen.getByTestId(`meal-log-${entryId}`)).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`delete-meal-${entryId}`));
+    expect(screen.getByTestId(`meal-log-${entryId}`)).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`delete-meal-${entryId}`));
+    expect(screen.queryByTestId(`meal-log-${entryId}`)).toBeNull();
+    expect(useFoodyPetStore.getState().mealLogs).toHaveLength(0);
   });
 });

@@ -11,7 +11,8 @@ import {
   scaleMealAnalysis,
   settleTimePassage,
 } from '../engine/petEngine';
-import { clearAllMealPhotos } from '../lib/photoDb';
+import { toLocalDateStr } from '../lib/dateUtils';
+import { clearAllMealPhotos, deleteMealPhoto } from '../lib/photoDb';
 import { findNonOverlappingSpot } from '../lib/roomLayout';
 import type {
   AudioSettings,
@@ -72,6 +73,7 @@ interface FoodyPetState {
   setNotificationSettings: (partial: Partial<NotificationSettings>) => void;
   setLastSpeechText: (text: string) => void;
   clearFeedBanner: () => void;
+  deleteMealLog: (entryId: string) => void;
 
   completeOnboarding: (params: {
     displayName: string;
@@ -97,6 +99,7 @@ interface FoodyPetState {
   };
 
   switchActivePet: (speciesId: PetSpeciesId) => void;
+  renamePet: (name: string) => void;
   unlockPet: (speciesId: PetSpeciesId) => boolean;
   buyDeco: (decoId: string) => boolean;
   equipDeco: (decoId: string) => void;
@@ -124,14 +127,6 @@ interface FoodyPetState {
     stats: Partial<{ vitality: number; muscle: number; purity: number }>
   ) => void;
   resetAllData: () => void;
-}
-
-function todayDateStr(now = Date.now()): string {
-  const d = new Date(now);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
 }
 
 function getEnvApiKey(): string {
@@ -176,7 +171,7 @@ function createInitialData() {
     unlockedPets: ['veggie_cat', 'fitness_dog'],
     unlockedDecos: ['wall_sunny_cream', 'floor_woven_rug'],
     dailyFeedCount: 0,
-    lastFeedDate: todayDateStr(now),
+    lastFeedDate: toLocalDateStr(now),
   };
 
   const initialPlaced: PlacedRoomItem[] = [
@@ -255,6 +250,18 @@ export const useFoodyPetStore = create<FoodyPetState>()(
       setLastSpeechText: (text) => set({ lastSpeechText: text }),
 
       clearFeedBanner: () => set({ activeFeedBanner: null }),
+
+      deleteMealLog: (entryId) => {
+        const state = get();
+        const target = state.mealLogs.find((m) => m.id === entryId);
+        if (!target) return;
+        if (target.photoId) {
+          void deleteMealPhoto(target.photoId);
+        }
+        set({
+          mealLogs: state.mealLogs.filter((m) => m.id !== entryId),
+        });
+      },
 
       completeOnboarding: ({
         displayName,
@@ -347,7 +354,7 @@ export const useFoodyPetStore = create<FoodyPetState>()(
         const stateBefore = get();
         const settled = settleTimePassage(stateBefore.room, now).room;
 
-        const today = todayDateStr(now);
+        const today = toLocalDateStr(now);
         const dailyFeedCountBefore =
           stateBefore.userProfile.lastFeedDate === today
             ? stateBefore.userProfile.dailyFeedCount
@@ -455,6 +462,15 @@ export const useFoodyPetStore = create<FoodyPetState>()(
           },
           lastSpeechText: `嗨～今天換我「${catalogPet.nameZh}」陪你一起吃飯喔！`,
         });
+      },
+
+      renamePet: (name) => {
+        const clean = name.trim().slice(0, 12);
+        if (!clean) return;
+        set((state) => ({
+          room: { ...state.room, petName: clean },
+          lastSpeechText: `以後就叫我「${clean}」吧，請多指教！`,
+        }));
       },
 
       unlockPet: (speciesId) => {

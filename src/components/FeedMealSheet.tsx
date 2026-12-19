@@ -16,6 +16,7 @@ import {
   calculateMealDelta,
   scaleMealAnalysis,
 } from '../engine/petEngine';
+import { toLocalDateStr } from '../lib/dateUtils';
 import { compressMealImage, type CompressedImageResult } from '../lib/imageUtils';
 import { saveMealPhoto } from '../lib/photoDb';
 import { soundManager } from '../lib/soundManager';
@@ -155,7 +156,7 @@ export function FeedMealSheet({ open, onClose }: FeedMealSheetProps) {
 
   const previewReward = useMemo(() => {
     if (!finalAnalysis) return null;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toLocalDateStr();
     const todayCount =
       userProfile.lastFeedDate === today ? userProfile.dailyFeedCount : 0;
     return calculateFeedReward(finalAnalysis, activePetSpecies, todayCount);

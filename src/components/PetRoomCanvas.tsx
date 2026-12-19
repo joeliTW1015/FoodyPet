@@ -22,7 +22,7 @@ import { DECO_CATALOG, PET_CATALOG } from '../data/catalog';
 import { getXpRequiredForLevel } from '../engine/petEngine';
 import { usePetBehavior } from '../hooks/usePetBehavior';
 import {
-  clampFloorCoord,
+  clampPetCoord,
   FLOOR_MAX_Y,
   FLOOR_MIN_Y,
   getFloorDepthScale,
@@ -255,7 +255,7 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
   const handleFloorPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     soundManager.unlockAndStartBgm();
     const pt = clientToRoomPct(e.clientX, e.clientY);
-    const clamped = clampFloorCoord(pt.x, pt.y);
+    const clamped = clampPetCoord(pt.x, pt.y);
     floorLeadActiveRef.current = true;
     setFloorLeadSpot(clamped);
     spawnRipple(clamped.x, clamped.y);
@@ -266,7 +266,7 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
   const handleFloorPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!floorLeadActiveRef.current) return;
     const pt = clientToRoomPct(e.clientX, e.clientY);
-    const clamped = clampFloorCoord(pt.x, pt.y);
+    const clamped = clampPetCoord(pt.x, pt.y);
     setFloorLeadSpot(clamped);
     behavior.callPetTo(clamped.x, clamped.y);
   };
@@ -363,7 +363,7 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
 
     if (mode === 'PICKED') {
       const pt = clientToRoomPct(e.clientX, e.clientY);
-      const landed = clampFloorCoord(pt.x, pt.y);
+      const landed = clampPetCoord(pt.x, pt.y);
       behavior.dropPetAt(landed.x, landed.y);
       soundManager.playSfx('petPat');
       spawnParticle('✨', landed.x, landed.y + 16);
@@ -543,7 +543,7 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
     } else {
       // Tap on rug or plant calls pet near it
       const pt = clientToRoomPct(e.clientX, e.clientY);
-      const clamped = clampFloorCoord(pt.x, pt.y);
+      const clamped = clampPetCoord(pt.x, pt.y);
       spawnRipple(clamped.x, clamped.y);
       behavior.callPetTo(clamped.x, clamped.y);
     }
@@ -952,6 +952,11 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
                   🎉 升級 Lv.{userProfile.level}！
                 </span>
               )}
+              {activeFeedBanner.unlockedPanda && (
+                <span className="rounded-full bg-[#F1F5EC] px-2 py-0.5 text-[#5F7350]">
+                  🐼 全能熊貓加入小屋！
+                </span>
+              )}
             </div>
           </div>
         )}
@@ -1103,7 +1108,7 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
           {/* Ground Shadow under feet */}
           <div
             className={`pointer-events-none absolute bottom-1 left-1/2 h-3 -translate-x-1/2 rounded-full bg-[#4A321F]/22 blur-[2px] transition-all ${
-              behavior.activity === 'PICKED_UP' ? 'w-12 opacity-40' : 'w-22'
+              behavior.activity === 'PICKED_UP' ? 'w-12 opacity-40' : 'w-24'
             }`}
           />
 
@@ -1114,6 +1119,11 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
 
           <div
             className={`relative flex items-end justify-center ${petMotionClass}`}
+            style={
+              behavior.activity === 'WALKING'
+                ? { animationDuration: `${behavior.walkStepMs * 2}ms` }
+                : undefined
+            }
           >
             <img
               data-testid="active-pet-sprite"
@@ -1122,8 +1132,8 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
               alt={`${activePet.nameZh}-${overallState}-${behavior.activity}`}
               draggable={false}
               style={{
-                width: '144px',
-                height: '144px',
+                width: '172px',
+                height: '172px',
                 transform: shouldFlipLeft ? 'scaleX(-1)' : undefined,
               }}
               className="pointer-events-none max-w-none shrink-0 object-contain object-bottom pet-sprite-shadow select-none"

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Lock, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, BookOpen, Lock, Sparkles, Trash2 } from 'lucide-react';
 import { DAILY_REWARD_FEED_CAP } from '../engine/petEngine';
+import { toLocalDateStr } from '../lib/dateUtils';
 import { getMealPhotoBlob } from '../lib/photoDb';
 import { soundManager } from '../lib/soundManager';
 import { useFoodyPetStore } from '../store/useFoodyPetStore';
@@ -10,17 +11,66 @@ interface MealDiaryViewProps {
   onBackHome: () => void;
 }
 
+function formatDayLabel(dateStr: string, today: string): string {
+  if (dateStr === today) return '今天';
+  const todayDate = new Date(`${today}T00:00:00`);
+  const target = new Date(`${dateStr}T00:00:00`);
+  const diffDays = Math.round(
+    (todayDate.getTime() - target.getTime()) / 86_400_000
+  );
+  if (diffDays === 1) return '昨天';
+  return target.toLocaleDateString('zh-TW', {
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+  });
+}
+
 export function MealDiaryView({ onBackHome }: MealDiaryViewProps) {
   const userProfile = useFoodyPetStore((s) => s.userProfile);
   const mealLogs = useFoodyPetStore((s) => s.mealLogs);
+  const deleteMealLog = useFoodyPetStore((s) => s.deleteMealLog);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toLocalDateStr();
   const todayCount =
     userProfile.lastFeedDate === today ? userProfile.dailyFeedCount : 0;
 
+  const todayLogs = useMemo(
+    () => mealLogs.filter((m) => m.dateStr === today),
+    [mealLogs, today]
+  );
+  const todayKcal = todayLogs.reduce(
+    (sum, m) => sum + m.analysis.nutrition.caloriesKcal,
+    0
+  );
+  const todayProtein = todayLogs.reduce(
+    (sum, m) => sum + m.analysis.nutrition.proteinGrams,
+    0
+  );
+
+  const groupedDays = useMemo(() => {
+    const groups: { dateStr: string; entries: MealLogEntry[] }[] = [];
+    for (const entry of mealLogs) {
+      const last = groups[groups.length - 1];
+      if (last && last.dateStr === entry.dateStr) {
+        last.entries.push(entry);
+      } else {
+        groups.push({ dateStr: entry.dateStr, entries: [entry] });
+      }
+    }
+    return groups;
+  }, [mealLogs]);
+
+  useEffect(() => {
+    if (!confirmId) return;
+    const t = window.setTimeout(() => setConfirmId(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmId]);
+
   return (
     <div className="storybook-paper h-full overflow-y-auto px-4 pt-4 pb-24">
-      <div className="mb-4 flex items-center justify-between gap-2">
+      <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -51,8 +101,30 @@ export function MealDiaryView({ onBackHome }: MealDiaryViewProps) {
         </div>
       </div>
 
+      {/* 今日摘要 */}
+      <div className="storybook-card mb-4 grid grid-cols-3 gap-2 rounded-[1.3rem] p-3 text-center">
+        <div>
+          <div className="text-[10px] font-bold text-[#947E6E]">今日餐點</div>
+          <div className="text-sm font-black text-[#4E392C]">
+            {todayLogs.length} 餐
+          </div>
+        </div>
+        <div className="border-x border-dashed border-[#E8DACB]">
+          <div className="text-[10px] font-bold text-[#947E6E]">總熱量</div>
+          <div className="text-sm font-black text-[#4E392C]">
+            {Math.round(todayKcal)} kcal
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-bold text-[#947E6E]">蛋白質</div>
+          <div className="text-sm font-black text-[#4E392C]">
+            {Math.round(todayProtein * 10) / 10} g
+          </div>
+        </div>
+      </div>
+
       {mealLogs.length === 0 ? (
-        <div className="storybook-card mt-10 rounded-[1.6rem] border-dashed p-8 text-center">
+        <div className="storybook-card mt-6 rounded-[1.6rem] border-dashed p-8 text-center">
           <div className="text-4xl">🍱</div>
           <p className="mt-3 text-sm font-black text-[#5A4537]">
             日記本還是空白的喔
@@ -62,17 +134,59 @@ export function MealDiaryView({ onBackHome }: MealDiaryViewProps) {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {mealLogs.map((entry) => (
-            <MealLogCard key={entry.id} entry={entry} />
-          ))}
+        <div className="space-y-4">
+          {groupedDays.map((group) => {
+            const dayKcal = group.entries.reduce(
+              (sum, m) => sum + m.analysis.nutrition.caloriesKcal,
+              0
+            );
+            return (
+              <section key={group.dateStr}>
+                <div className="mb-1.5 flex items-center justify-between px-1">
+                  <h2 className="text-xs font-black text-[#6E5646]">
+                    {formatDayLabel(group.dateStr, today)}
+                  </h2>
+                  <span className="text-[10px] font-bold text-[#9A8779]">
+                    {group.entries.length} 餐 · {Math.round(dayKcal)} kcal
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {group.entries.map((entry) => (
+                    <MealLogCard
+                      key={entry.id}
+                      entry={entry}
+                      confirming={confirmId === entry.id}
+                      onDelete={() => {
+                        if (confirmId === entry.id) {
+                          soundManager.playSfx('tap');
+                          deleteMealLog(entry.id);
+                          setConfirmId(null);
+                        } else {
+                          soundManager.playSfx('tap');
+                          setConfirmId(entry.id);
+                        }
+                      }}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-function MealLogCard({ entry }: { entry: MealLogEntry }) {
+function MealLogCard({
+  entry,
+  confirming,
+  onDelete,
+}: {
+  entry: MealLogEntry;
+  confirming: boolean;
+  onDelete: () => void;
+}) {
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -93,14 +207,15 @@ function MealLogCard({ entry }: { entry: MealLogEntry }) {
   }, [entry.photoId]);
 
   const timeLabel = new Date(entry.timestamp).toLocaleString('zh-TW', {
-    month: 'numeric',
-    day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   });
 
   return (
-    <div className="storybook-card rounded-[1.4rem] p-3.5">
+    <div
+      data-testid={`meal-log-${entry.id}`}
+      className="storybook-card rounded-[1.4rem] p-3.5"
+    >
       <div className="flex gap-3">
         {photoUrl ? (
           <img
@@ -136,9 +251,14 @@ function MealLogCard({ entry }: { entry: MealLogEntry }) {
                 <Sparkles className="h-2.5 w-2.5" />+{entry.reward.totalCoins} 🪙
               </span>
             )}
+            {entry.portionMultiplier !== 1 && (
+              <span className="rounded-full bg-[#F5ECE2] px-2 py-0.5 text-[10px] font-black text-[#7C6555]">
+                {entry.portionMultiplier} 份
+              </span>
+            )}
           </div>
 
-          <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] font-bold text-[#7C6555]">
+          <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-bold text-[#7C6555]">
             <span>{entry.analysis.nutrition.caloriesKcal} kcal</span>
             <span>蛋白 {entry.analysis.nutrition.proteinGrams}g</span>
             <span>糖 {entry.analysis.nutrition.sugarGrams}g</span>
@@ -147,21 +267,43 @@ function MealLogCard({ entry }: { entry: MealLogEntry }) {
         </div>
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-[#EFE3D5] pt-2 text-[11px]">
-        <span className="truncate font-medium text-[#8C7564]">
+      <div className="mt-2.5 border-t border-dashed border-[#EFE3D5] pt-2">
+        <p className="text-[11px] font-medium leading-relaxed text-[#8C7564]">
           「{entry.analysis.petReactionText}」
-        </span>
-        <div className="ml-2 flex shrink-0 gap-1.5 font-black">
-          <span className="text-[#2F7854]">活力+{entry.delta.vitality}</span>
-          <span className="text-[#C86E38]">肌肉+{entry.delta.muscle}</span>
-          <span
-            className={
-              entry.delta.purity >= 0 ? 'text-[#3B82AD]' : 'text-[#B24545]'
-            }
+        </p>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5 text-[11px] font-black">
+            <span className="rounded-full bg-[#EAF8EE] px-2 py-0.5 text-[#2F7854]">
+              活力 +{entry.delta.vitality}
+            </span>
+            <span className="rounded-full bg-[#FFF2E6] px-2 py-0.5 text-[#C86E38]">
+              肌肉 +{entry.delta.muscle}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 ${
+                entry.delta.purity >= 0
+                  ? 'bg-[#EAF5FB] text-[#3B82AD]'
+                  : 'bg-[#FDECEC] text-[#B24545]'
+              }`}
+            >
+              清爽 {entry.delta.purity >= 0 ? '+' : ''}
+              {entry.delta.purity}
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid={`delete-meal-${entry.id}`}
+            onClick={onDelete}
+            aria-label="刪除這筆紀錄"
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-black transition ${
+              confirming
+                ? 'bg-[#B24545] text-white'
+                : 'text-[#B8A08F] hover:bg-[#FDECEC] hover:text-[#B24545]'
+            }`}
           >
-            清爽{entry.delta.purity >= 0 ? '+' : ''}
-            {entry.delta.purity}
-          </span>
+            <Trash2 className="h-3 w-3" />
+            {confirming ? '確認刪除' : '刪除'}
+          </button>
         </div>
       </div>
     </div>

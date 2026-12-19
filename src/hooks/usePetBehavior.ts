@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DECO_CATALOG, PET_CATALOG } from '../data/catalog';
-import { clampFloorCoord } from '../lib/roomLayout';
+import { clampPetCoord } from '../lib/roomLayout';
 import type {
   OverallPetState,
   PetSpeciesId,
@@ -28,11 +28,13 @@ interface UsePetBehaviorOptions {
 }
 
 const WALK_STEP_MS: Record<OverallPetState, number> = {
-  RADIANT: 240,
-  HEALTHY: 340,
-  FATIGUED: 620,
-  BLOATED: 560,
+  RADIANT: 120,
+  HEALTHY: 155,
+  FATIGUED: 270,
+  BLOATED: 240,
 };
+
+const WALK_FRAME_COUNT = 4;
 
 const WALK_SPEED_PCT_PER_SEC: Record<OverallPetState, number> = {
   RADIANT: 28,
@@ -51,7 +53,7 @@ export function usePetBehavior({
   const [activity, setActivity] = useState<PetActivity>('IDLE_1');
   const [pos, setPos] = useState<RoomCoordinate>({ x: 50, y: 12 });
   const [facing, setFacing] = useState<'left' | 'right'>('right');
-  const [walkFrame, setWalkFrame] = useState<0 | 1>(0);
+  const [walkFrame, setWalkFrame] = useState<0 | 1 | 2 | 3>(0);
   const [patCombo, setPatCombo] = useState(0);
   const [activeInteractInstanceId, setActiveInteractInstanceId] = useState<
     string | null
@@ -81,7 +83,7 @@ export function usePetBehavior({
     const urls: string[] = [];
     if (petMeta.animations) {
       Object.values(petMeta.animations).forEach((s) => {
-        urls.push(s.idle1, s.idle2, s.walk1, s.walk2);
+        urls.push(s.idle1, s.idle2, s.walk1, s.walk2, s.walk3, s.walk4);
       });
     } else {
       Object.values(petMeta.sprites).forEach((u) => urls.push(u));
@@ -108,13 +110,14 @@ export function usePetBehavior({
     (destX: number, destY: number, onArrive?: () => void) => {
       clearActionTimer();
       setActiveInteractInstanceId(null);
-      const clamped = clampFloorCoord(destX, destY);
+      const clamped = clampPetCoord(destX, destY);
       const dx = clamped.x - posRef.current.x;
       if (Math.abs(dx) > 1.5) {
         setFacing(dx >= 0 ? 'right' : 'left');
       }
       targetRef.current = clamped;
       onArriveRef.current = onArrive ?? null;
+      setWalkFrame(0);
       setActivity('WALKING');
     },
     [clearActionTimer]
@@ -174,12 +177,15 @@ export function usePetBehavior({
     return () => window.cancelAnimationFrame(rafId);
   }, [activity]);
 
-  // 2-frame walk cadence
+  // 4-frame coherent walk cycle cadence (frame duration matches movement pace)
   useEffect(() => {
-    if (activity !== 'WALKING') return;
+    if (activity !== 'WALKING') {
+      setWalkFrame(0);
+      return;
+    }
     const ms = WALK_STEP_MS[overallState];
     const id = window.setInterval(() => {
-      setWalkFrame((f) => (f === 0 ? 1 : 0));
+      setWalkFrame((f) => ((f + 1) % WALK_FRAME_COUNT) as 0 | 1 | 2 | 3);
     }, ms);
     return () => window.clearInterval(id);
   }, [activity, overallState]);
@@ -461,7 +467,7 @@ export function usePetBehavior({
 
   const movePickedPet = useCallback((x: number, y: number) => {
     const clamped = {
-      x: Math.max(14, Math.min(86, x)),
+      x: Math.max(22, Math.min(78, x)),
       y: Math.max(6, Math.min(46, y)),
     };
     posRef.current = clamped;
@@ -470,7 +476,7 @@ export function usePetBehavior({
 
   const dropPetAt = useCallback(
     (x: number, y: number) => {
-      const landed = clampFloorCoord(x, y);
+      const landed = clampPetCoord(x, y);
       posRef.current = landed;
       setPos(landed);
       setActivity('IDLE_2');
@@ -509,8 +515,9 @@ export function usePetBehavior({
       return { currentSpriteUrl: petMeta.toyExcitedSprite, poseScaleFix: 1 };
     }
     if (activity === 'WALKING') {
+      const walkFrames = [anims.walk1, anims.walk2, anims.walk3, anims.walk4];
       return {
-        currentSpriteUrl: walkFrame === 0 ? anims.walk1 : anims.walk2,
+        currentSpriteUrl: walkFrames[walkFrame] ?? anims.walk1,
         poseScaleFix: 1,
       };
     }
@@ -536,6 +543,7 @@ export function usePetBehavior({
     pos,
     facing,
     walkFrame,
+    walkStepMs: WALK_STEP_MS[overallState],
     patCombo,
     activeInteractInstanceId,
     currentSpriteUrl,

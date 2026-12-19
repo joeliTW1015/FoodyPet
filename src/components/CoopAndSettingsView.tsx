@@ -47,6 +47,7 @@ export function CoopAndSettingsView() {
     (s) => s.setNotificationSettings
   );
   const updateFrequencyTier = useFoodyPetStore((s) => s.updateFrequencyTier);
+  const renamePet = useFoodyPetStore((s) => s.renamePet);
   const addSimulatedTeammate = useFoodyPetStore((s) => s.addSimulatedTeammate);
   const removeTeammate = useFoodyPetStore((s) => s.removeTeammate);
   const simulateTeammateFeed = useFoodyPetStore((s) => s.simulateTeammateFeed);
@@ -66,6 +67,8 @@ export function CoopAndSettingsView() {
 
   const [keyDraft, setKeyDraft] = useState(apiKey);
   const [keySaved, setKeySaved] = useState(false);
+  const [petNameDraft, setPetNameDraft] = useState(room.petName);
+  const [petNameSaved, setPetNameSaved] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
   const [devToast, setDevToast] = useState<string | null>(null);
 
@@ -299,6 +302,37 @@ export function CoopAndSettingsView() {
 
       {/* Section 2: Preferences & API Key */}
       <section className="storybook-card space-y-3 rounded-[1.5rem] p-4">
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#FAF4EC] px-3 py-2">
+          <span className="shrink-0 text-xs font-black text-[#4E392C]">
+            寵物暱稱
+          </span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <input
+              type="text"
+              data-testid="pet-name-input"
+              value={petNameDraft}
+              maxLength={12}
+              onChange={(e) => setPetNameDraft(e.target.value)}
+              placeholder={room.petName}
+              className="w-28 min-w-0 rounded-xl border border-[#E4D3C1] bg-[#FFFDF8] px-2.5 py-1 text-xs font-bold text-[#4E392C] focus:border-[#E58A54] focus:outline-none"
+            />
+            <button
+              type="button"
+              data-testid="pet-name-save-btn"
+              onClick={() => {
+                if (!petNameDraft.trim()) return;
+                renamePet(petNameDraft);
+                soundManager.playSfx('petPat');
+                setPetNameSaved(true);
+                window.setTimeout(() => setPetNameSaved(false), 1600);
+              }}
+              className="rounded-xl border border-[#C46A34] bg-[#E58A54] px-3 py-1 text-xs font-black text-white"
+            >
+              {petNameSaved ? '已更新' : '儲存'}
+            </button>
+          </div>
+        </div>
+
         <div className="flex items-center justify-between rounded-2xl bg-[#FAF4EC] px-3 py-2.5">
           <span className="text-xs font-black text-[#4E392C]">我的打卡步調</span>
           <select

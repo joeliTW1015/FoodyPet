@@ -8,11 +8,23 @@ export const FLOOR_MIN_X = 14;
 export const FLOOR_MAX_X = 86;
 export const FLOOR_MIN_Y = 4;
 export const FLOOR_MAX_Y = 26;
+/** 寵物圖像較寬，走路時中心點保留左右邊界避免被房間裁切 */
+export const PET_MIN_X = 22;
+export const PET_MAX_X = 78;
+export const PET_MIN_Y = 4;
+export const PET_MAX_Y = 26;
 
 export function clampFloorCoord(x: number, y: number): RoomCoordinate {
   return {
     x: Math.max(FLOOR_MIN_X, Math.min(FLOOR_MAX_X, Math.round(x * 10) / 10)),
     y: Math.max(FLOOR_MIN_Y, Math.min(FLOOR_MAX_Y, Math.round(y * 10) / 10)),
+  };
+}
+
+export function clampPetCoord(x: number, y: number): RoomCoordinate {
+  return {
+    x: Math.max(PET_MIN_X, Math.min(PET_MAX_X, Math.round(x * 10) / 10)),
+    y: Math.max(PET_MIN_Y, Math.min(PET_MAX_Y, Math.round(y * 10) / 10)),
   };
 }
 

@@ -48,6 +48,20 @@ export async function getMealPhotoBlob(id: string): Promise<Blob | null> {
   }
 }
 
+export async function deleteMealPhoto(id: string): Promise<void> {
+  try {
+    const db = await openPhotoDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
 export async function clearAllMealPhotos(): Promise<void> {
   try {
     const db = await openPhotoDb();
