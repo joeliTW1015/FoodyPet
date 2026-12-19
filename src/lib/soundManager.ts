@@ -11,7 +11,7 @@ export type SfxName =
 
 /**
  * 0ms 無縫循環 BGM（Web Audio API AudioBufferSourceNode）＋ 溫潤原聲感 SFX
- * 音樂素材：CC0 1.0 Public Domain "Ukulele Forest (loop)" by StarNinjas (OpenGameArt.org)
+ * 音樂素材：CC0 1.0 Public Domain "Cozy Puzzle In-Game 1" (OpenGameArt.org)
  */
 class SoundManager {
   private ctx: AudioContext | null = null;
@@ -49,8 +49,8 @@ class SoundManager {
     this.loadingPromise = (async () => {
       // Prefer Ogg Vorbis (sample-accurate gapless), fallback to AAC M4A for Safari/iOS
       const candidates = [
-        '/assets/audio/bgm_cozy.ogg',
-        '/assets/audio/bgm_cozy.m4a',
+        '/assets/audio/bgm_cozy_v2.ogg',
+        '/assets/audio/bgm_cozy_v2.m4a',
       ];
       for (const url of candidates) {
         try {
