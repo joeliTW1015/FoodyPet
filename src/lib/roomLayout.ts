@@ -17,14 +17,13 @@ export function clampFloorCoord(x: number, y: number): RoomCoordinate {
 }
 
 /**
- * 偽 3D 地板透視縮放（線性對應木地板遠近）：
- * 前景 y=4% -> 1.05x；後景貼近牆角 y=26% -> 0.82x
- * 強制限制在地板區間內，確保寵物被抱起懸空時不會莫名縮水！
+ * 柔和偽 3D 地板透視縮放（僅依 Y 軸遠近變化，左右完全無變化）：
+ * 前景下方 y=4% -> 1.04x；後景貼近牆腳 y=26% -> 0.90x（溫和自然不劇烈）
  */
 export function getFloorDepthScale(y: number): number {
   const clampedY = Math.max(FLOOR_MIN_Y, Math.min(FLOOR_MAX_Y, y));
   const t = (clampedY - FLOOR_MIN_Y) / (FLOOR_MAX_Y - FLOOR_MIN_Y);
-  return Math.round((1.05 - t * 0.23) * 1000) / 1000;
+  return Math.round((1.04 - t * 0.14) * 1000) / 1000;
 }
 
 /**

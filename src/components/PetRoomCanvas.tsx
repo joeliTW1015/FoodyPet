@@ -1025,12 +1025,12 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
                 bottom: `${y}%`,
                 zIndex: itemZ,
                 transform: `translateX(-50%) scale(${
-                  isBeingDragged ? itemDepthScale * 1.08 : itemDepthScale
+                  isBeingDragged ? itemDepthScale * 1.05 : itemDepthScale
                 })`,
                 transformOrigin: 'bottom center',
               }}
               title={meta.nameZh}
-              className={`touch-interactive absolute cursor-grab active:cursor-grabbing ${
+              className={`touch-interactive absolute w-max cursor-grab active:cursor-grabbing ${
                 isBeingDragged ? '' : 'transition-[left,bottom,transform] duration-200'
               }`}
             >
@@ -1057,7 +1057,7 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
                         ? `${Math.round(meta.baseHeightPx * 2.05)}px`
                         : `${meta.baseHeightPx}px`,
                   }}
-                  className="pointer-events-none object-contain item-sprite-shadow select-none"
+                  className="pointer-events-none max-w-none shrink-0 object-contain item-sprite-shadow select-none"
                 />
               </div>
             </div>
@@ -1098,7 +1098,7 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
             transform: `translateX(-50%) scale(${totalPetScale})`,
             transformOrigin: 'bottom center',
           }}
-          className="touch-interactive absolute cursor-grab focus:outline-none active:cursor-grabbing"
+          className="touch-interactive absolute w-max cursor-grab focus:outline-none active:cursor-grabbing"
         >
           {/* Ground Shadow under feet */}
           <div
@@ -1122,9 +1122,11 @@ export function PetRoomCanvas({ onOpenDiary, mealCount }: PetRoomCanvasProps) {
               alt={`${activePet.nameZh}-${overallState}-${behavior.activity}`}
               draggable={false}
               style={{
+                width: '144px',
+                height: '144px',
                 transform: shouldFlipLeft ? 'scaleX(-1)' : undefined,
               }}
-              className="pointer-events-none h-36 w-36 object-contain object-bottom pet-sprite-shadow select-none"
+              className="pointer-events-none max-w-none shrink-0 object-contain object-bottom pet-sprite-shadow select-none"
             />
           </div>
         </button>

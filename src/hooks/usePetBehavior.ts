@@ -498,7 +498,7 @@ export function usePetBehavior({
     walkTo(destX, destY);
   }, [walkTo]);
 
-  // Resolve current sprite image URL + consistent visual body scale compensation
+  // Resolve current sprite image URL (keep uniform 1.0 scale so motion never pops size abruptly)
   const { currentSpriteUrl, poseScaleFix } = useMemo(() => {
     const anims = petMeta.animations?.[overallState];
     if (!anims) {
@@ -506,13 +506,12 @@ export function usePetBehavior({
     }
 
     if (activity === 'TOY_EXCITED' && isHealthy && petMeta.toyExcitedSprite) {
-      return { currentSpriteUrl: petMeta.toyExcitedSprite, poseScaleFix: 1.04 };
+      return { currentSpriteUrl: petMeta.toyExcitedSprite, poseScaleFix: 1 };
     }
     if (activity === 'WALKING') {
-      // Side-profile sprites are wider horizontally; +12% compensation keeps head/body height visually identical!
       return {
         currentSpriteUrl: walkFrame === 0 ? anims.walk1 : anims.walk2,
-        poseScaleFix: 1.12,
+        poseScaleFix: 1,
       };
     }
     if (
@@ -521,26 +520,16 @@ export function usePetBehavior({
       activity === 'TOY_DECLINE' ||
       activity === 'FACILITY_USE'
     ) {
-      const lyingWide =
-        overallState === 'BLOATED' && speciesId === 'fitness_dog';
-      return {
-        currentSpriteUrl: anims.idle2,
-        poseScaleFix: lyingWide ? 1.08 : 1.0,
-      };
+      return { currentSpriteUrl: anims.idle2, poseScaleFix: 1 };
     }
     if (activity === 'CELEBRATING') {
       return {
         currentSpriteUrl: petMeta.animations?.RADIANT.idle1 ?? anims.idle1,
-        poseScaleFix: 1.04,
+        poseScaleFix: 1,
       };
     }
-    // Primary idle1: lying fatigued poses are wider horizontally -> +10% keeps head size uniform
-    const isLyingIdle1 = overallState === 'FATIGUED';
-    return {
-      currentSpriteUrl: anims.idle1,
-      poseScaleFix: isLyingIdle1 ? 1.1 : 1.0,
-    };
-  }, [activity, isHealthy, overallState, petMeta, speciesId, walkFrame]);
+    return { currentSpriteUrl: anims.idle1, poseScaleFix: 1 };
+  }, [activity, isHealthy, overallState, petMeta, walkFrame]);
 
   return {
     activity,
