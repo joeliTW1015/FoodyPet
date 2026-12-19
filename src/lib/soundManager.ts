@@ -10,8 +10,8 @@ export type SfxName =
   | 'chestClaim';
 
 /**
- * 0ms 無縫循環 BGM（Web Audio API AudioBufferSourceNode）＋ 溫潤原聲感 SFX
- * 音樂素材：CC0 1.0 Public Domain "Cozy Puzzle In-Game 1" (OpenGameArt.org)
+ * BGM（Web Audio API AudioBufferSourceNode）＋ 溫潤原聲感 SFX
+ * 音樂素材：Cute Lofi (zephiramusic-cute-lofi-613381)
  */
 class SoundManager {
   private ctx: AudioContext | null = null;
@@ -49,8 +49,8 @@ class SoundManager {
     this.loadingPromise = (async () => {
       // Prefer Ogg Vorbis (sample-accurate gapless), fallback to AAC M4A for Safari/iOS
       const candidates = [
-        '/assets/audio/bgm_cozy_v2.ogg',
-        '/assets/audio/bgm_cozy_v2.m4a',
+        '/assets/audio/bgm_cute_lofi.ogg',
+        '/assets/audio/bgm_cute_lofi.m4a',
       ];
       for (const url of candidates) {
         try {
